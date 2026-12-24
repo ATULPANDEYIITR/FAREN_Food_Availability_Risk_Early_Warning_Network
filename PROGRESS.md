@@ -51,7 +51,7 @@
 ### Implemented
 - Versioned the application as 0.2.0.
 - Added historical trend aggregation by UTC day or week, with date-window filters and no interpolation of missing periods.
-- Added per-region / market / commodity anomaly checks using median and median absolute deviation (MAD). At least five previous observations are required; zero-variance baselines use an explicit materiality guard.
+- Added per-region / market / commodity / provenance anomaly checks using median and median absolute deviation (MAD). At least five previous observations from the same provenance class are required; zero-variance baselines use an explicit materiality guard. Invalid and future-dated observations are excluded.
 - Added a bounded what-if scenario endpoint that returns baseline and scenario risk, severity, component contribution changes, applied deltas and clipped fields. Scenario results are never stored.
 - Replaced the Content-Length-only request limit with an ASGI middleware that counts body bytes across streamed chunks, even when Content-Length is absent.
 - Added dashboard panels for historical trends, anomaly review and scenario simulation.
@@ -61,7 +61,7 @@
 ### Verification status
 - Latest source is published to `main`; final hosted CI is running for this advanced commit.
 - The immediately preceding dependency-audit CI run passed its vulnerability audit and Python 3.11–3.13 test matrix.
-- The expanded suite contains 33 test cases (21 existing plus 12 new); final matrix results are pending the active GitHub Actions run.
+- The expanded suite contains 35 test cases (21 existing plus 14 new); final matrix results are pending the active GitHub Actions run.
 
 ### Important modelling boundaries
 - Trends are summaries of recorded observations, not interpolated or predicted future data.

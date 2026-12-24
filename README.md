@@ -14,7 +14,7 @@ FAREN brings inventory cover, price movement, inbound lead time, supplier covera
 - **Observation capture:** record stock cover, recent price movement, lead time, supplier coverage and demand pressure.
 - **Explainable scoring:** every record includes its overall score, component scores, weights and suggested review actions.
 - **Historical analytics:** daily and weekly risk trends use recorded observations only, with explicit UTC buckets and no interpolation of missing dates.
-- **Robust anomaly review:** median and median absolute deviation (MAD) compare a latest value with at least five earlier records for the same region, market and commodity.
+- **Robust anomaly review:** source-specific median and median absolute deviation (MAD) compare a latest value with at least five earlier records for the same region, market, commodity and provenance type. Invalid and future-dated observations are excluded.
 - **Scenario lab:** apply bounded changes to a selected observation and inspect the resulting score, severity and component contributions without saving the scenario.
 - **Streaming request protection:** request bodies are byte-counted even when sent in chunks without a Content-Length header.
 - **Persistent storage:** SQLite with parameterised queries, constraints, indexes and write-ahead logging.
@@ -275,7 +275,7 @@ The Compose file uses a persistent named volume for the SQLite database and a co
 - No CORS origins are enabled by default.
 - No credentials, external data integrations, real market feeds or independent source verification are included.
 - SQLite is appropriate for a small single-instance workspace, not a substitute for a managed, replicated production data platform.
-- Anomaly detection requires a minimum same-market history and highlights deviations for corroboration; it does not identify a cause.
+- Anomaly detection requires a minimum same-market, same-source history and highlights deviations for corroboration; invalid and future-dated observations are excluded. It does not identify a cause.
 - Scenario assessment is a bounded deterministic sensitivity calculation, not a forecast.
 - No automated shortage forecasts, causal claims or policy recommendations are produced.
 
