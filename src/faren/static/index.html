@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102238">
+  <meta name="description" content="An explainable food availability monitoring and early-warning workspace.">
+  <title>FAREN | Food Availability Intelligence</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%231b8e79'/%3E%3Cpath d='M17 45V19h30v7H25v5h19v7H25v7z' fill='white'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/assets/app.css">
+  <script src="/assets/app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to dashboard</a>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="FAREN home">
+      <span class="brand-mark" aria-hidden="true">F</span>
+      <span class="brand-copy"><strong>FAREN</strong><span>FOOD AVAILABILITY INTELLIGENCE</span></span>
+    </a>
+    <nav class="top-nav" aria-label="Primary navigation">
+      <a class="nav-link active" href="#overview">Overview</a>
+      <a class="nav-link" href="#observations">Observations</a>
+      <a class="nav-link" href="#methodology">Methodology</a>
+    </nav>
+    <div class="top-actions">
+      <span class="system-status"><span class="status-dot"></span><span id="connection-status">Connecting</span></span>
+      <button class="button button-quiet button-small" id="refresh-button" type="button" title="Refresh dashboard data">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg>
+        Refresh
+      </button>
+    </div>
+  </header>
+
+  <main id="main-content" class="page-shell">
+    <section id="overview" class="hero-section" aria-labelledby="page-title">
+      <div class="hero-copy">
+        <div class="eyebrow"><span class="eyebrow-line"></span> SUPPLY RESILIENCE MONITOR</div>
+        <h1 id="page-title">See pressure building.<br><span>Act before supply breaks.</span></h1>
+        <p class="hero-description">A clear operating picture of food availability signals, emerging market pressure and the observations behind each risk rating.</p>
+      </div>
+      <div class="hero-side">
+        <div class="workspace-card">
+          <div class="workspace-head"><span class="workspace-icon" aria-hidden="true">◎</span><span>WORKSPACE STATUS</span><span class="workspace-indicator" id="workspace-indicator"></span></div>
+          <strong id="data-mode-label">Loading data profile</strong>
+          <p id="data-mode-description">Preparing observation provenance.</p>
+          <div class="workspace-foot"><span>API</span><strong id="api-version">—</strong><span class="foot-separator"></span><span>OBSERVATIONS</span><strong id="workspace-count">—</strong></div>
+        </div>
+      </div>
+    </section>
+
+    <div class="notice-bar" role="status" aria-live="polite">
+      <span class="notice-icon" aria-hidden="true">i</span>
+      <p><strong>Data provenance matters.</strong> The starter workspace uses synthetic demonstration observations. Operator submissions are attributed but are not independently verified.</p>
+      <a href="#methodology">How scores work <span aria-hidden="true">↗</span></a>
+    </div>
+
+    <section class="filter-row" aria-label="Dashboard filters">
+      <div class="filter-heading"><span class="section-kicker">LIVE VIEW</span><strong>Availability overview</strong></div>
+      <div class="filters">
+        <label class="filter-control"><span>Region</span><select id="region-filter"><option value="">All regions</option></select></label>
+        <label class="filter-control"><span>Commodity</span><select id="commodity-filter"><option value="">All commodities</option></select></label>
+        <span class="updated-at" id="last-updated">Not refreshed yet</span>
+      </div>
+    </section>
+
+    <section class="metrics-grid" aria-label="Availability risk indicators">
+      <article class="metric-card metric-primary"><div class="metric-top"><span class="metric-label">OBSERVATIONS TRACKED</span><span class="metric-symbol symbol-blue" aria-hidden="true">▤</span></div><div class="metric-value" id="metric-observations">—</div><div class="metric-caption">Distinct recorded supply signals</div><div class="metric-bottom"><span class="metric-footnote" id="metric-observation-context">Across selected view</span></div></article>
+      <article class="metric-card"><div class="metric-top"><span class="metric-label">AVERAGE RISK SCORE</span><span class="metric-symbol symbol-amber" aria-hidden="true">◌</span></div><div class="metric-value" id="metric-average">—<small>/100</small></div><div class="metric-caption">Weighted indicator pressure</div><div class="metric-bottom"><span class="mini-track"><span id="average-track"></span></span><span class="metric-footnote" id="average-context">Risk index</span></div></article>
+      <article class="metric-card"><div class="metric-top"><span class="metric-label">ACTIVE WATCH SIGNALS</span><span class="metric-symbol symbol-orange" aria-hidden="true">⌁</span></div><div class="metric-value" id="metric-active">—</div><div class="metric-caption">Moderate, high or critical</div><div class="metric-bottom"><span class="metric-footnote" id="active-context">Requires monitoring</span></div></article>
+      <article class="metric-card metric-alert"><div class="metric-top"><span class="metric-label">CRITICAL SIGNALS</span><span class="metric-symbol symbol-red" aria-hidden="true">!</span></div><div class="metric-value" id="metric-critical">—</div><div class="metric-caption">Highest-priority observations</div><div class="metric-bottom"><span class="critical-indicator"><span></span> Immediate review</span></div></article>
+    </section>
+
+    <section class="insight-grid" aria-label="Risk analysis">
+      <article class="panel risk-panel"><div class="panel-heading"><div><span class="section-kicker">COMMODITY EXPOSURE</span><h2>Where pressure is concentrated</h2></div><span class="panel-meta">Average risk / 100</span></div><div id="commodity-chart" class="commodity-chart" role="img" aria-label="Average risk by commodity"><p class="empty-state">Loading commodity signals…</p></div><div class="chart-scale"><span>0 · Low</span><span>30 · Moderate</span><span>70 · Critical</span><span>100</span></div></article>
+      <article class="panel alert-panel"><div class="panel-heading"><div><span class="section-kicker">PRIORITY QUEUE</span><h2>Signals to review</h2></div><span class="count-pill" id="alert-count">0</span></div><div id="priority-list" class="priority-list"><p class="empty-state">Loading priority signals…</p></div><a class="text-link" href="#observations">View all observations <span aria-hidden="true">→</span></a></article>
+    </section>
+
+    <section id="observations" class="panel observations-panel">
+      <div class="panel-heading observations-heading"><div><span class="section-kicker">FIELD INTELLIGENCE</span><h2>Latest observations</h2><p>Each record carries its own source attribution and explainable risk score.</p></div><div class="table-actions"><span class="table-count" id="table-count">0 records</span><button id="export-button" class="button button-outline button-small" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 17v4h14v-4"/></svg>Export CSV</button></div></div>
+      <div class="table-wrap"><table><thead><tr><th scope="col">COMMODITY / MARKET</th><th scope="col">REGION</th><th scope="col">STOCK COVER</th><th scope="col">PRICE CHANGE</th><th scope="col">SUPPLY COVERAGE</th><th scope="col">RISK SCORE</th><th scope="col">SOURCE</th></tr></thead><tbody id="observations-body"><tr><td colspan="7" class="table-empty">Loading observations…</td></tr></tbody></table></div>
+      <div class="table-footer"><span id="table-provenance">Source attribution is retained with every record.</span><span id="table-page-label">Showing latest records</span></div>
+    </section>
+
+    <section class="bottom-grid">
+      <article class="panel methodology-panel" id="methodology"><div class="panel-heading"><div><span class="section-kicker">TRANSPARENT BY DESIGN</span><h2>How risk is calculated</h2></div><span class="method-badge">Explainable model</span></div><p class="method-copy">A weighted index combines five operational signals. It helps teams prioritise review; it does not predict food shortages or certify the accuracy of submitted data.</p><div class="weight-list"><div class="weight-row"><span>Inventory cover</span><div class="weight-track"><i style="width:30%"></i></div><strong>30%</strong></div><div class="weight-row"><span>Supplier coverage</span><div class="weight-track"><i style="width:25%"></i></div><strong>25%</strong></div><div class="weight-row"><span>Price movement</span><div class="weight-track"><i style="width:20%"></i></div><strong>20%</strong></div><div class="weight-row"><span>Inbound lead time</span><div class="weight-track"><i style="width:15%"></i></div><strong>15%</strong></div><div class="weight-row"><span>Demand pressure</span><div class="weight-track"><i style="width:10%"></i></div><strong>10%</strong></div></div><div class="thresholds"><span><i class="level-dot low"></i>0–29 Low</span><span><i class="level-dot moderate"></i>30–49 Moderate</span><span><i class="level-dot high"></i>50–69 High</span><span><i class="level-dot critical"></i>70–100 Critical</span></div></article>
+      <article class="panel capture-panel" id="add-observation"><div class="panel-heading"><div><span class="section-kicker">CONTRIBUTE A SIGNAL</span><h2>Record an observation</h2></div><span class="capture-icon" aria-hidden="true">＋</span></div><p class="method-copy">Add a locally observed supply signal. Submissions are stored as operator-provided, not independently verified.</p>
+        <form id="observation-form" class="observation-form"><div class="form-grid">
+          <label class="field"><span>Region</span><input name="region" required minlength="2" maxlength="80" placeholder="e.g. North Zone"></label>
+          <label class="field"><span>Market / facility</span><input name="market" required minlength="2" maxlength="120" placeholder="Market or distribution point"></label>
+          <label class="field"><span>Commodity</span><input name="commodity" required minlength="2" maxlength="80" placeholder="e.g. Rice"></label>
+          <label class="field"><span>Observation date</span><input name="observed_at" type="datetime-local" required></label>
+          <label class="field"><span>Stock cover (days)</span><input name="stock_days" type="number" min="0" max="365" step="0.1" required placeholder="14"></label>
+          <label class="field"><span>7-day price change (%)</span><input name="price_change_pct" type="number" min="-100" max="1000" step="0.1" required placeholder="8.5"></label>
+          <label class="field"><span>Inbound lead time (days)</span><input name="lead_time_days" type="number" min="0" max="365" step="0.1" required placeholder="10"></label>
+          <label class="field"><span>Supplier coverage (%)</span><input name="supply_coverage_pct" type="number" min="0" max="100" step="0.1" required placeholder="82"></label>
+          <label class="field"><span>Demand pressure (%)</span><input name="demand_pressure_pct" type="number" min="-100" max="500" step="0.1" required placeholder="15"></label>
+          <label class="field"><span>Source name</span><input name="source_name" minlength="2" maxlength="120" value="Operator submitted" required></label>
+        </div><div class="form-footer"><span id="form-message" role="status" aria-live="polite">All fields are required.</span><button class="button button-primary" type="submit" id="submit-observation"><span>Save observation</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button></div></form>
+      </article>
+    </section>
+    <footer class="footer"><div class="footer-brand"><span class="brand-mark small-mark" aria-hidden="true">F</span><strong>FAREN</strong><span>Food Availability Risk Early-Warning Network</span></div><div class="footer-meta"><span>Version <span id="footer-version">0.1.0</span></span><span>Local-first · Source-aware · Explainable</span><a href="/api/docs">API reference ↗</a></div></footer>
+  </main>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
