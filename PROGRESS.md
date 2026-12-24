@@ -62,7 +62,7 @@
 ### Verification status
 - Latest source is published to `main`; final hosted CI is running for this advanced commit.
 - The immediately preceding dependency-audit CI run passed its vulnerability audit and Python 3.11–3.13 test matrix.
-- The expanded suite contains 36 test cases (21 existing plus 15 new); final test matrix, dependency audit and container smoke results are pending the active GitHub Actions run.
+- The expanded suite contains 37 test cases (21 existing plus 16 new); final test matrix, dependency audit and container smoke results are pending the active GitHub Actions run.
 
 ### Important modelling boundaries
 - Trends are summaries of recorded observations, not interpolated or predicted future data.

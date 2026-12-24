@@ -183,3 +183,15 @@ def test_empty_database_reports_empty_data_mode(tmp_path):
     assert response.status_code == 200
     assert response.json()["observation_count"] == 0
     assert response.json()["data_mode"] == "empty"
+
+
+def test_advanced_dashboard_panels_are_present(tmp_path):
+    client = make_client(tmp_path)
+    page = client.get("/")
+    script = client.get("/assets/app.js")
+    assert 'id="analytics"' in page.text
+    assert 'id="history-chart"' in page.text
+    assert 'id="anomaly-list"' in page.text
+    assert 'id="scenario-form"' in page.text
+    assert "async function submitScenario(event)" in script.text
+    assert "/analytics/trends" in script.text
