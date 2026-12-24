@@ -31,6 +31,8 @@ def _enrich(row: dict[str, Any]) -> dict[str, Any]:
 
 def _data_mode(rows: list[dict[str, Any]]) -> str:
     sources = {row["source_type"] for row in rows}
+    if not sources:
+        return "empty"
     if sources == {"synthetic"}:
         return "synthetic-demo"
     if "synthetic" in sources:

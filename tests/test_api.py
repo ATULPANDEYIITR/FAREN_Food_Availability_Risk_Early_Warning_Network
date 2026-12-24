@@ -176,3 +176,10 @@ def test_anomaly_endpoint_reports_insufficient_history(tmp_path):
     result = client.get("/api/v1/analytics/anomalies").json()
     assert result["anomaly_count"] == 0
     assert result["insufficient_history_count"] == 1
+
+
+def test_empty_database_reports_empty_data_mode(tmp_path):
+    response = make_client(tmp_path, demo_data=False).get("/api/v1/health")
+    assert response.status_code == 200
+    assert response.json()["observation_count"] == 0
+    assert response.json()["data_mode"] == "empty"

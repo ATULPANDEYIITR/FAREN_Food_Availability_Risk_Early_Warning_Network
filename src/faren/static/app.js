@@ -31,9 +31,9 @@ function showToast(message, isError = false) {
 }
 
 function updateStatus(health) {
-  const isDemo = health.data_mode === "synthetic-demo"; const isMixed = health.data_mode === "mixed";
+  const isDemo = health.data_mode === "synthetic-demo"; const isMixed = health.data_mode === "mixed"; const isEmpty = health.data_mode === "empty";
   $("#connection-status").textContent = "Connected"; $(".status-dot").classList.remove("offline"); $("#workspace-indicator").classList.remove("offline");
-  $("#data-mode-label").textContent = isDemo ? "Synthetic demo workspace" : isMixed ? "Mixed-source workspace" : "Operator data workspace";
+  $("#data-mode-label").textContent = isEmpty ? "Empty workspace" : isDemo ? "Synthetic demo workspace" : isMixed ? "Mixed-source workspace" : "Operator data workspace";
   $("#data-mode-description").textContent = isDemo ? "Illustrative records only. No live market feed is connected." : isMixed ? "Synthetic and operator-submitted observations are present." : "Records are operator-submitted and not independently verified.";
   $("#api-version").textContent = `v${health.version}`; $("#workspace-count").textContent = health.observation_count.toLocaleString(); $("#footer-version").textContent = health.version;
 }
