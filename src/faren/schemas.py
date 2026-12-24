@@ -1,0 +1,40 @@
+"""Validated API request models."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class ObservationCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    region: str = Field(min_length=2, max_length=80)
+    market: str = Field(min_length=2, max_length=120)
+    commodity: str = Field(min_length=2, max_length=80)
+    observed_at: datetime = Field(default_factory=_utc_now)
+    stock_days: float = Field(ge=0, le=365, allow_inf_nan=False)
+    price_change_pct: float = Field(ge=-100, le=1000, allow_inf_nan=False)
+    lead_time_days: float = Field(ge=0, le=365, allow_inf_nan=False)
+    supply_coverage_pct: float = Field(ge=0, le=100, allow_inf_nan=False)
+    demand_pressure_pct: float = Field(ge=-100, le=500, allow_inf_nan=False)
+    source_name: str = Field(default="Operator submitted", min_length=2, max_length=120)
+
+    @field_validator("region", "market", "commodity", "source_name")
+    @classmethod
+    def reject_blank_values(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("This field cannot be blank")
+        return value
+
+    @field_validator("observed_at")
+    @classmethod
+    def normalise_datetime(cls, value: datetime) -> datetime:
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
