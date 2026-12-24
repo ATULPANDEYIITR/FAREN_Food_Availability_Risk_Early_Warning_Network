@@ -1,0 +1,80 @@
+from fastapi.testclient import TestClient
+
+from faren.api import create_app
+from faren.config import Settings
+
+
+def make_client(tmp_path, demo_data=True):
+    settings = Settings(database_path=tmp_path / "test.sqlite3", demo_data_enabled=demo_data)
+    return TestClient(create_app(settings=settings))
+
+
+def valid_payload():
+    return {
+        "region": "North Zone", "market": "Aster Hub", "commodity": "Rice",
+        "observed_at": "2026-12-24T08:00:00+05:30", "stock_days": 12,
+        "price_change_pct": 8.5, "lead_time_days": 9,
+        "supply_coverage_pct": 82, "demand_pressure_pct": 12,
+        "source_name": "Local operations desk",
+    }
+
+
+def test_health_and_demo_provenance(tmp_path):
+    response = make_client(tmp_path).get("/api/v1/health")
+    assert response.status_code == 200
+    assert response.json()["status"] == "ok"
+    assert response.json()["data_mode"] == "synthetic-demo"
+    assert response.json()["observation_count"] == 9
+
+
+def test_summary_and_observation_listing(tmp_path):
+    client = make_client(tmp_path)
+    summary = client.get("/api/v1/summary")
+    observations = client.get("/api/v1/observations?region=North%20Zone")
+    assert summary.status_code == 200
+    assert summary.json()["observation_count"] == 9
+    assert summary.json()["active_alert_count"] >= 1
+    assert observations.status_code == 200
+    assert all(item["region"] == "North Zone" for item in observations.json()["items"])
+
+
+def test_operator_observation_is_saved_and_scored(tmp_path):
+    client = make_client(tmp_path, demo_data=False)
+    response = client.post("/api/v1/observations", json=valid_payload())
+    assert response.status_code == 201
+    item = response.json()
+    assert item["source_type"] == "operator"
+    assert item["risk_level"] in {"Low", "Moderate", "High", "Critical"}
+    assert 0 <= item["risk_score"] <= 100
+    assert client.get("/api/v1/health").json()["data_mode"] == "operator-submitted"
+
+
+def test_invalid_measurements_are_rejected(tmp_path):
+    client = make_client(tmp_path, demo_data=False)
+    payload = valid_payload() | {"stock_days": -1}
+    response = client.post("/api/v1/observations", json=payload)
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Request validation failed."
+    assert client.get("/api/v1/health").json()["observation_count"] == 0
+
+
+def test_unknown_fields_are_rejected(tmp_path):
+    client = make_client(tmp_path, demo_data=False)
+    payload = valid_payload() | {"admin": True}
+    assert client.post("/api/v1/observations", json=payload).status_code == 422
+
+
+def test_security_headers_and_frontend_are_served(tmp_path):
+    client = make_client(tmp_path)
+    response = client.get("/")
+    assert response.status_code == 200
+    assert "FAREN" in response.text
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["x-frame-options"] == "DENY"
+    assert "Content-Security-Policy" in response.headers
+
+
+def test_request_body_limit_is_enforced(tmp_path):
+    client = make_client(tmp_path, demo_data=False)
+    response = client.post("/api/v1/observations", content=b"{}", headers={"Content-Length": str(1_048_577), "Content-Type": "application/json"})
+    assert response.status_code == 413
