@@ -9,9 +9,10 @@ Thumbs.db
 # Logs
 *.log
 
-# Environment files
+# Environment and secrets
 .env
 .env.*
+!.env.example
 
 # Python
 .venv/
@@ -26,6 +27,12 @@ htmlcov/
 *.egg-info/
 dist/
 build/
+
+# Local databases and runtime data
+/data/*.sqlite3
+/data/*.sqlite3-shm
+/data/*.sqlite3-wal
+/data/*.db
 
 # Jupyter
 .ipynb_checkpoints/

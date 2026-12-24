@@ -1,0 +1,16 @@
+.git
+.github
+.venv
+venv
+__pycache__
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.coverage
+htmlcov
+*.py[cod]
+.env
+.env.*
+*.sqlite3
+*.db
+.DS_Store

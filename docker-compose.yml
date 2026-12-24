@@ -1,0 +1,26 @@
+services:
+  faren:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: faren:local
+    restart: unless-stopped
+    ports:
+      - "${FAREN_PORT:-8000}:8000"
+    environment:
+      FAREN_HOST: 0.0.0.0
+      FAREN_PORT: 8000
+      FAREN_DB_PATH: /app/data/faren.sqlite3
+      FAREN_DEMO_DATA: ${FAREN_DEMO_DATA:-true}
+      FAREN_LOG_LEVEL: ${FAREN_LOG_LEVEL:-info}
+    volumes:
+      - faren-data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  faren-data:
