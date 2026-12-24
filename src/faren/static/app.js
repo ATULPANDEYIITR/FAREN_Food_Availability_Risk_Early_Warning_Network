@@ -133,7 +133,11 @@ async function submitObservation(event) {
   finally { button.disabled = false; }
 }
 
-function localDateTimeValue(date = new Date()) {\n  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);\n}\n\nfunction initialiseForm() { $("#observation-form").elements.observed_at.value = localDateTimeValue(); }
+function localDateTimeValue(date = new Date()) {
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
+function initialiseForm() { $("#observation-form").elements.observed_at.value = localDateTimeValue(); }
 $("#refresh-button").addEventListener("click", refreshDashboard); $("#region-filter").addEventListener("change", refreshDashboard);
 $("#commodity-filter").addEventListener("change", refreshDashboard); $("#export-button").addEventListener("click", exportCsv);
 $("#observation-form").addEventListener("submit", submitObservation); initialiseForm(); refreshDashboard();
