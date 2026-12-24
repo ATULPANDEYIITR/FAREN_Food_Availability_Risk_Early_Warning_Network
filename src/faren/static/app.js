@@ -201,9 +201,17 @@ async function refreshDashboard() {
     const health = await request("/health"); updateStatus(health);
     const query = new URLSearchParams(); if ($("#region-filter").value) query.set("region", $("#region-filter").value);
     if ($("#commodity-filter").value) query.set("commodity", $("#commodity-filter").value); const suffix = query.toString() ? `?${query.toString()}` : "";
-    const filterSuffix = query.toString() ? `&${query.toString()}` : "";\n    const [summary, observations, options, trends, anomalies] = await Promise.all([\n      request(`/summary${suffix}`),\n      request(`/observations?${query.toString()}${query.toString() ? "&" : ""}limit=100`),\n      request("/options"),\n      request(`/analytics/trends?days=30&bucket=day${filterSuffix}`),\n      request(`/analytics/anomalies?${query.toString()}`)\n    ]);
+    const filterSuffix = query.toString() ? `&${query.toString()}` : "";
+    const [summary, observations, options, trends, anomalies] = await Promise.all([
+      request(`/summary${suffix}`),
+      request(`/observations?${query.toString()}${query.toString() ? "&" : ""}limit=100`),
+      request("/options"),
+      request(`/analytics/trends?days=30&bucket=day${filterSuffix}`),
+      request(`/analytics/anomalies?${query.toString()}`)
+    ]);
     state.summary = summary; state.observations = observations.items; populateSelect($("#region-filter"), options.regions, "All regions"); populateSelect($("#commodity-filter"), options.commodities, "All commodities");
-    renderSummary(summary); renderObservations(observations.items);\n    state.trends = trends.items; renderTrends(trends.items, trends.observation_count); renderAnomalies(anomalies); populateScenarioOptions(observations.items);
+    renderSummary(summary); renderObservations(observations.items);
+    state.trends = trends.items; renderTrends(trends.items, trends.observation_count); renderAnomalies(anomalies); populateScenarioOptions(observations.items);
     $("#last-updated").textContent = `Updated ${new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(new Date())}`;
   } catch (error) {
     $("#connection-status").textContent = "Unavailable"; $(".status-dot").classList.add("offline"); $("#workspace-indicator").classList.add("offline"); showToast(error.message || "Unable to reach the FAREN API.", true);
@@ -243,4 +251,5 @@ function localDateTimeValue(date = new Date()) {
 function initialiseForm() { $("#observation-form").elements.observed_at.value = localDateTimeValue(); }
 $("#refresh-button").addEventListener("click", refreshDashboard); $("#region-filter").addEventListener("change", refreshDashboard);
 $("#commodity-filter").addEventListener("change", refreshDashboard); $("#export-button").addEventListener("click", exportCsv);
-$("#observation-form").addEventListener("submit", submitObservation);\n$("#scenario-form").addEventListener("submit", submitScenario); initialiseForm(); refreshDashboard();
+$("#observation-form").addEventListener("submit", submitObservation);
+$("#scenario-form").addEventListener("submit", submitScenario); initialiseForm(); refreshDashboard();
