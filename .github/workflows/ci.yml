@@ -69,7 +69,7 @@ jobs:
       - name: Run container
         run: |
           set -euo pipefail
-          docker run --detach --name faren-ci --publish 127.0.0.1:8000:8000 \\
+          docker run --detach --name faren-ci --publish 127.0.0.1:8000:8000 \
             --env FAREN_DEMO_DATA=false faren:ci
           cleanup() { docker logs faren-ci || true; docker rm --force faren-ci >/dev/null 2>&1 || true; }
           trap cleanup EXIT
