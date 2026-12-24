@@ -1,0 +1,19 @@
+# Changelog
+
+All notable changes to FAREN are documented here.
+
+## [0.1.0] - 2026-12-24
+
+### Added
+- Responsive, accessible dashboard for food availability indicators.
+- Explainable 0–100 risk scoring with five weighted components and review suggestions.
+- Validated FastAPI endpoints for health, options, observations, alerts and summaries.
+- SQLite persistence with constraints, indexes, parameterised statements and synthetic demo seeding.
+- Operator observation capture and CSV export in the browser.
+- Source provenance labels that distinguish synthetic examples from operator submissions.
+- Python unit and API tests, GitHub Actions CI, Dockerfile and Docker Compose configuration.
+- Project plan, progress log, security guidance and full setup/API/deployment documentation.
+
+### Notes
+- The included demonstration records are synthetic and are not evidence of actual food availability.
+- The application does not include authentication, a live data provider, independent verification or trained forecasting.

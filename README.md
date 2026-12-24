@@ -1,1 +1,247 @@
-# FAREN_Food_Availability_Risk_Early_Warning_Network
+# FAREN — Food Availability Risk Early-Warning Network
+
+**An explainable, source-aware workspace for monitoring food availability indicators and prioritising operational review.**
+
+FAREN brings inventory cover, price movement, inbound lead time, supplier coverage and demand pressure into one consistent risk view. It provides a responsive dashboard, a documented scoring model, a small JSON API and durable local storage.
+
+> **Important:** The default workspace is seeded with synthetic demonstration observations. It is not a live market feed, a food-security assessment, a shortage prediction or an official government system. Operator-submitted records are attributed but are not independently verified. Validate signals with trusted local sources and qualified decision-makers before acting.
+
+## What is included
+
+- **Risk overview:** observation count, average risk, active watch signals and critical observations.
+- **Commodity exposure:** compare average risk scores by commodity and inspect priority signals.
+- **Observation register:** filter by region and commodity, inspect source attribution and export the current view to CSV.
+- **Observation capture:** record stock cover, recent price movement, lead time, supplier coverage and demand pressure.
+- **Explainable scoring:** every record includes its overall score, component scores, weights and suggested review actions.
+- **Persistent storage:** SQLite with parameterised queries, constraints, indexes and write-ahead logging.
+- **API:** versioned endpoints and an OpenAPI reference at `/api/docs`.
+- **Operations:** environment configuration, health endpoint, Docker image, Compose deployment and GitHub Actions CI.
+- **Accessibility and responsive layout:** semantic sections, labelled controls, keyboard focus states, reduced-motion support and mobile layouts.
+
+## Quick start
+
+### Requirements
+
+- Python 3.11 or newer.
+- pip.
+
+### Run locally
+
+```bash
+python -m venv .venv
+```
+
+Activate the virtual environment:
+
+```bash
+# Windows PowerShell
+.\\.venv\\Scripts\\Activate.ps1
+
+# macOS / Linux
+source .venv/bin/activate
+```
+
+Install the application and test dependencies:
+
+```bash
+python -m pip install --upgrade pip
+python -m pip install -e ".[test]"
+```
+
+Start FAREN:
+
+```bash
+python main.py
+```
+
+Open [http://127.0.0.1:8000](http://127.0.0.1:8000). The API reference is at [http://127.0.0.1:8000/api/docs](http://127.0.0.1:8000/api/docs).
+
+The first run creates `data/faren.sqlite3` and inserts nine synthetic example observations if the database is empty and demo data is enabled. The dashboard labels these records as synthetic.
+
+### Alternative entry point
+
+After installing the package, run:
+
+```bash
+faren
+```
+
+## Configuration
+
+Use `.env.example` as the configuration reference and set the variables in your shell or deployment environment. The application reads environment variables directly; it does not automatically parse a `.env` file. Docker Compose reads a project-level `.env` file for variable substitution.
+
+| Variable | Default | Description |
+|---|---|---|
+| `FAREN_HOST` | `127.0.0.1` | Bind address. Use `0.0.0.0` inside a container. |
+| `FAREN_PORT` | `8000` | HTTP port, from 1 to 65535. |
+| `FAREN_DB_PATH` | `data/faren.sqlite3` | SQLite database file. Use a persistent volume in deployment. |
+| `FAREN_DEMO_DATA` | `true` | Seed synthetic examples only when the database is empty. Set `false` for a production data environment. |
+| `FAREN_LOG_LEVEL` | `info` | Uvicorn logging level. |
+
+`FAREN_DEMO_DATA=false` does not delete existing synthetic records. Use a new, empty database for a clean production dataset. Never place a database containing sensitive operational information in source control.
+
+## Using the dashboard
+
+1. Start the service and confirm the connection indicator reads **Connected**.
+2. Review the workspace status card. It identifies whether records are synthetic, operator-submitted or mixed.
+3. Filter the overview by region and commodity.
+4. Review commodity exposure and the priority queue. Select a signal in the observation register to interpret its inputs and source.
+5. Add a new record using **Record an observation**. The server validates the numeric ranges, records the source name and calculates the risk assessment.
+6. Export the visible observation set as CSV for a controlled hand-off or separate analysis.
+
+## Risk model
+
+FAREN calculates a deterministic, weighted 0–100 **triage score**. A higher score indicates a stronger combination of availability-pressure signals. It is not a statistically trained model and should not be described as a probability of shortage.
+
+| Component | Weight | Normalisation |
+|---|---:|---|
+| Inventory cover | 30% | 0 days maps to 100 pressure; 30 or more days maps to 0. |
+| Supplier coverage | 25% | `100 - supply_coverage_pct`. |
+| Price movement | 20% | Positive 7-day price change is scaled to 100 at +30%; price decreases do not add shortage pressure. |
+| Inbound lead time | 15% | 21 or more days maps to 100 pressure. |
+| Demand pressure | 10% | 100% or more above baseline maps to 100 pressure; negative values add no pressure. |
+
+Each component is clipped to the range 0–100 before applying its weight. The weighted contributions are summed and rounded to one decimal place.
+
+| Score | Level | Intended use |
+|---:|---|---|
+| 0–29.9 | Low | Routine monitoring. |
+| 30–49.9 | Moderate | Review the input signals and monitor the next reporting interval. |
+| 50–69.9 | High | Prioritise corroboration and a supply-continuity review. |
+| 70–100 | Critical | Escalate for prompt human review and validate the source data. |
+
+The thresholds and weights are transparent configuration in `src/faren/domain.py`. They are initial operating assumptions, not empirically calibrated thresholds. A production deployment should validate them against local history, commodity-specific behaviour and documented decision outcomes.
+
+Suggested actions are generated from the strongest components. They are prompts for review, not automatic procurement, pricing, allocation or policy decisions.
+
+## Data dictionary
+
+| Field | Meaning | Validation |
+|---|---|---|
+| `region` | Operating region or zone | 2–80 characters |
+| `market` | Market, warehouse or facility label | 2–120 characters |
+| `commodity` | Food commodity | 2–80 characters |
+| `observed_at` | Time of observation | ISO 8601 datetime; naive values are interpreted as UTC |
+| `stock_days` | Estimated days of usable stock cover | 0–365 |
+| `price_change_pct` | Price change over the preceding seven days | -100% to +1000% |
+| `lead_time_days` | Expected inbound replenishment lead time | 0–365 days |
+| `supply_coverage_pct` | Share of planned supply currently expected to be fulfilled | 0–100% |
+| `demand_pressure_pct` | Demand above or below the chosen baseline | -100% to +500% |
+| `source_name` | Name of the reporting source | 2–120 characters |
+| `source_type` | Provenance category set by the application | `synthetic` or `operator` |
+
+The application does not prescribe a universal measurement protocol for these fields. Organisations must define units, reporting cadence, source hierarchy, validation and audit procedures before operational use.
+
+## API
+
+All application endpoints are under `/api/v1`.
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `GET` | `/health` | Service status, version, data mode and record count. |
+| `GET` | `/options` | Available region and commodity filter values. |
+| `GET` | `/observations` | Latest observations with calculated assessments. Optional `region`, `commodity`, `limit` (1–500). |
+| `POST` | `/observations` | Validate and store an operator observation. Returns HTTP 201. |
+| `GET` | `/alerts` | Highest-scoring observations at Moderate level or above. Optional `limit` (1–100). |
+| `GET` | `/summary` | Aggregate metrics, score distribution, commodity risk and top alerts. Optional `region`, `commodity`. |
+
+Interactive API documentation: `/api/docs`. OpenAPI JSON: `/api/openapi.json`.
+
+### Example: submit an observation
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/observations \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "region": "North Zone",
+    "market": "Aster Hub",
+    "commodity": "Rice",
+    "observed_at": "2026-12-24T08:00:00Z",
+    "stock_days": 12,
+    "price_change_pct": 8.5,
+    "lead_time_days": 9,
+    "supply_coverage_pct": 82,
+    "demand_pressure_pct": 12,
+    "source_name": "Local operations desk"
+  }'
+```
+
+The server assigns `source_type=operator`; clients cannot mark an observation as synthetic or assign a different provenance category through this endpoint. Invalid ranges, blank required fields and unknown properties are rejected.
+
+## Architecture
+
+```text
+Browser dashboard (HTML / CSS / vanilla JavaScript)
+                  │ same-origin JSON requests
+                  ▼
+          FastAPI application
+       ┌──────────┼────────────┐
+       ▼          ▼            ▼
+  Validation   Risk engine   API responses
+       │          │
+       └──────┬───┘
+              ▼
+       SQLite repository
+       (parameterised SQL)
+```
+
+- `src/faren/domain.py` contains pure risk-scoring logic and review suggestions.
+- `src/faren/schemas.py` defines request validation.
+- `src/faren/storage.py` owns SQLite schema, seed data and persistence.
+- `src/faren/api.py` exposes the API and serves the static dashboard.
+- `src/faren/static/` contains the accessible single-page interface.
+- `src/faren/config.py` reads environment settings.
+
+The default deployment is a single application process with a local SQLite database. For high-volume multi-instance workloads, replace SQLite with a managed database and define authentication, authorisation, tenancy, audit, backup and retention controls before public deployment.
+
+## Testing and development
+
+Install the test extra and run:
+
+```bash
+python -m compileall -q src main.py tests
+python -m pytest -q
+python -m pip check
+```
+
+The test suite covers risk boundaries, component explainability, storage persistence, seed idempotency, API validation, filtering, provenance, response headers and request-size limits.
+
+## Deployment with Docker
+
+Build and start the application:
+
+```bash
+docker compose up --build -d
+```
+
+Check service health:
+
+```bash
+docker compose ps
+curl http://127.0.0.1:8000/api/v1/health
+```
+
+Stop the service without deleting its named data volume:
+
+```bash
+docker compose down
+```
+
+The Compose file uses a persistent named volume for the SQLite database and a container health check. The image runs as a non-root user. For production, set `FAREN_DEMO_DATA=false`, configure TLS at a trusted reverse proxy, restrict network access, back up the volume, monitor logs and implement an access-control policy. The application currently has no user authentication or role-based access control; do not expose it as a public multi-user service without adding those controls.
+
+## Security and limitations
+
+- JSON request bodies with a declared size above 1 MiB are rejected.
+- Numeric inputs have explicit bounds; unexpected fields are forbidden.
+- SQL queries use bound parameters.
+- Browser security headers include a same-origin Content Security Policy, frame restrictions and MIME sniffing protection.
+- No CORS origins are enabled by default.
+- No credentials, external data integrations, real market feeds or independent source verification are included.
+- SQLite is appropriate for a small single-instance workspace, not a substitute for a managed, replicated production data platform.
+- No automated shortage forecasts, causal claims or policy recommendations are produced.
+
+See [SECURITY.md](SECURITY.md) for reporting guidance and [CONTRIBUTING.md](CONTRIBUTING.md) for development rules.
+
+## Project status
+
+The repository is an operational prototype foundation. The core dashboard, validated observation API, explainable scoring, local persistence, tests and container packaging are implemented. Production use still requires organisation-specific data integration, identity and access management, independent data validation, model calibration, operational monitoring and a deployment environment.
