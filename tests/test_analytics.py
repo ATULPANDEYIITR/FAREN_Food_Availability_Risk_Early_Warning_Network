@@ -81,3 +81,33 @@ def test_anomaly_detector_does_not_flag_small_variations():
     ]
     result = detect_anomalies(series)
     assert result["anomaly_count"] == 0
+
+
+def test_anomaly_detector_excludes_future_and_invalid_timestamps():
+    now = datetime(2026, 12, 24, 12, tzinfo=timezone.utc)
+    rows = [
+        row((now - timedelta(days=5-index)).isoformat(), id=index + 1, stock_days=value)
+        for index, value in enumerate([20, 21, 19, 20, 21, 2])
+    ]
+    rows.append(row((now + timedelta(days=1)).isoformat(), id=7, stock_days=0))
+    rows.append(row("not-a-time", id=8, stock_days=0))
+    result = detect_anomalies(rows, now=now)
+    assert result["excluded_future_observations"] == 1
+    assert result["excluded_invalid_timestamps"] == 1
+    assert result["items"][0]["observation_id"] == 6
+
+
+def test_anomaly_detector_keeps_sources_in_separate_baselines():
+    now = datetime(2026, 12, 24, 12, tzinfo=timezone.utc)
+    operator = [
+        row((now - timedelta(days=5-index)).isoformat(), id=index + 1, stock_days=value, source_type="operator")
+        for index, value in enumerate([20, 21, 19, 20, 21, 2])
+    ]
+    synthetic = [
+        row((now - timedelta(days=5-index)).isoformat(), id=index + 101, stock_days=10, source_type="synthetic")
+        for index in range(6)
+    ]
+    result = detect_anomalies(operator + synthetic, now=now)
+    assert result["series_count"] == 2
+    assert result["anomaly_count"] == 1
+    assert result["items"][0]["source_type"] == "operator"

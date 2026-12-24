@@ -36,7 +36,7 @@ def build_trends(
         raise ValueError("days must be between 1 and 365")
     if bucket not in {"day", "week"}:
         raise ValueError("bucket must be 'day' or 'week'")
-    current = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    current = _as_utc(now or datetime.now(timezone.utc))
     cutoff = current - timedelta(days=days)
     aggregates: dict[date, list[dict[str, Any]]] = defaultdict(list)
     excluded = 0
@@ -89,44 +89,65 @@ def detect_anomalies(
     rows: list[dict[str, Any]],
     *,
     baseline_window: int = 12,
+    now: datetime | None = None,
 ) -> dict[str, Any]:
-    """Compare each series' latest observation with its preceding robust baseline.
+    """Compare the latest source-specific observation with a robust baseline.
 
-    At least five earlier observations are required. The modified z-score uses
-    median absolute deviation (MAD), which is less sensitive to outliers than
-    a mean/standard-deviation baseline. Zero-variance breaks use a separate
-    materiality guard and are explicitly identified.
+    At least five earlier observations are required for each region / market /
+    commodity / source series. Future-dated and invalid timestamps are excluded.
+    Median absolute deviation (MAD) is used for robust outlier screening.
     """
     if not 5 <= baseline_window <= 30:
         raise ValueError("baseline_window must be between 5 and 30")
-    groups: dict[tuple[str, str, str], list[dict[str, Any]]] = defaultdict(list)
+    current_time = _as_utc(now or datetime.now(timezone.utc))
+    groups: dict[tuple[str, str, str, str], list[tuple[datetime, dict[str, Any]]]] = defaultdict(list)
+    excluded_invalid = 0
+    excluded_future = 0
     for row in rows:
-        groups[(str(row.get("region", "")), str(row.get("market", "")), str(row.get("commodity", "")))].append(row)
+        try:
+            observed_at = _as_utc(row["observed_at"])
+        except (KeyError, TypeError, ValueError):
+            excluded_invalid += 1
+            continue
+        if observed_at > current_time:
+            excluded_future += 1
+            continue
+        key = (
+            str(row.get("region", "")),
+            str(row.get("market", "")),
+            str(row.get("commodity", "")),
+            str(row.get("source_type", "unknown")),
+        )
+        groups[key].append((observed_at, row))
 
     results: list[dict[str, Any]] = []
     insufficient = 0
     eligible = 0
-    for (region, market, commodity), records in groups.items():
-        records.sort(key=lambda item: (_as_utc(item["observed_at"]), int(item.get("id", 0))))
+    for (region, market, commodity, source_type), records in groups.items():
+        records.sort(key=lambda pair: (pair[0], int(pair[1].get("id", 0))))
         if len(records) < 6:
             insufficient += 1
             continue
         eligible += 1
-        latest = records[-1]
-        baseline_records = records[-(baseline_window + 1):-1]
-        if len(baseline_records) < 5:
+        latest_at, latest = records[-1]
+        baseline_pairs = records[-(baseline_window + 1):-1]
+        if len(baseline_pairs) < 5:
             insufficient += 1
             eligible -= 1
             continue
         for metric, definition in ANOMALY_METRICS.items():
-            historical = [float(record[metric]) for record in baseline_records if record.get(metric) is not None]
-            if len(historical) < 5:
+            historical = [
+                float(record[metric])
+                for _, record in baseline_pairs
+                if record.get(metric) is not None
+            ]
+            if len(historical) < 5 or latest.get(metric) is None:
                 continue
-            current = float(latest[metric])
+            current_value = float(latest[metric])
             center = median(historical)
             mad = median([abs(value - center) for value in historical])
             direction = 1.0 if definition["adverse_direction"] == "increase" else -1.0
-            adverse_change = (current - center) * direction
+            adverse_change = (current_value - center) * direction
             materiality = float(definition["minimum_change"])
             if adverse_change < materiality:
                 continue
@@ -144,18 +165,19 @@ def detect_anomalies(
                 "region": region,
                 "market": market,
                 "commodity": commodity,
+                "source_type": source_type,
                 "observation_id": latest.get("id"),
-                "observed_at": latest["observed_at"],
+                "observed_at": latest_at.isoformat(timespec="seconds"),
                 "metric": metric,
                 "metric_label": definition["label"],
-                "current_value": current,
+                "current_value": current_value,
                 "baseline_median": round(center, 3),
                 "adverse_change": round(adverse_change, 3),
                 "modified_z_score": round(modified_z, 2) if modified_z is not None else None,
                 "baseline_observations": len(historical),
                 "detection_method": detection_method,
                 "review_status": "requires_corroboration",
-                "note": "Statistical deviation from this series' recent history; verify source and measurement before acting.",
+                "note": "Statistical deviation from this source-specific recent history; verify source and measurement before acting.",
             })
     results.sort(
         key=lambda item: (
@@ -168,9 +190,11 @@ def detect_anomalies(
         "series_count": len(groups),
         "eligible_series_count": eligible,
         "insufficient_history_count": insufficient,
+        "excluded_invalid_timestamps": excluded_invalid,
+        "excluded_future_observations": excluded_future,
         "anomaly_count": len(results),
-        "baseline_method": "median and median absolute deviation",
+        "baseline_method": "source-specific median and median absolute deviation",
         "minimum_history": 5,
         "items": results[:100],
-        "interpretation": "Anomalies are review signals, not proof of a supply disruption or future shortage.",
+        "interpretation": "Anomalies are source-specific review signals, not proof of a supply disruption or future shortage.",
     }
