@@ -6,36 +6,38 @@ FAREN is a source-aware monitoring workspace for food-availability signals. Its 
 
 ## Definition of done
 
-- [x] Read and preserve the original repository files and record the starting commit.
+- [x] Inspect the starting repository, read existing files and record the original commit.
 - [x] Verify repository ownership, default branch and push permission.
-- [x] Establish a remote recovery checkpoint for the original state.
-- [x] Document the project purpose, assumptions and prioritised milestones.
-- [x] Provide a working responsive dashboard with accessible navigation and data views.
-- [x] Implement validated observation creation and query endpoints.
-- [x] Persist observations safely with SQLite constraints and parameterised queries.
-- [x] Calculate an explainable risk score and expose component contributions.
-- [x] Mark synthetic demonstration data and operator-supplied data distinctly.
-- [x] Add unit and API tests for scoring, persistence, validation and provenance.
-- [x] Add CI for Python 3.11–3.13, dependency checks and test execution.
-- [x] Add Docker deployment files and health checks.
-- [x] Update README, changelog, environment example and ignore rules.
-- [ ] Create and push the requested `backup-before-agent` Git tag (GitHub connector exposes no tag-creation operation; a same-commit checkpoint branch was created instead).
-- [ ] Verify a fresh network clone and hosted CI run (the execution environment cannot resolve `github.com`; validate through GitHub after publishing).
-- [ ] Deploy to a live environment (no deployment target or hosting credentials are configured).
+- [x] Preserve the original state on a remote checkpoint branch.
+- [x] Define the product scope and prioritised milestones.
+- [x] Implement a responsive dashboard and versioned API.
+- [x] Implement bounded observation validation and durable SQLite persistence.
+- [x] Implement explainable risk scoring with component contributions and review suggestions.
+- [x] Distinguish synthetic demo records from operator-submitted records.
+- [x] Add unit, storage and API integration tests.
+- [x] Add GitHub Actions CI for Python 3.11, 3.12 and 3.13, JavaScript syntax, tests and package checks.
+- [x] Add Docker and Compose deployment configuration with a persistent volume and health check.
+- [x] Update README, changelog, environment example, ignore rules and security/contribution guidance.
+- [x] Verify hosted GitHub Actions matrix success on all three Python versions, including Node syntax and `pip check`.
+- [ ] Create and push the requested `backup-before-agent` Git tag. The connected GitHub interface has no tag-creation action; the exact original commit is preserved on a remote branch of that name instead.
+- [ ] Perform a fresh network clone from GitHub and run the README procedure from that clone. Direct clone access is blocked in this execution environment by DNS resolution failure for `github.com`; GitHub Actions did successfully check out and test the pushed repository.
+- [ ] Build and run the Docker image locally. Docker CLI is unavailable in this execution environment.
+- [ ] Deploy to a live host. No Vercel teams/projects or configured deployment target are accessible, and no hosting credentials/configuration are present. No paid resource was created.
 
 ## Prioritised milestones
 
 1. **Foundation and data integrity:** package structure, configuration, SQLite repository, explicit provenance.
 2. **Core domain:** bounded input schema, explainable weighting, deterministic severity thresholds and operational review prompts.
 3. **Application experience:** dashboard, filters, priority queue, register, source labels, observation capture and CSV export.
-4. **Quality and security:** unit/API tests, request-size bounds, secure response headers, parameterised queries and input validation.
-5. **Delivery:** CI, container build, persistent volume, health check, docs and release readiness.
+4. **Quality and security:** unit/API tests, request-size bounds, response headers, parameterised queries and input validation.
+5. **Delivery:** CI, container configuration, health checks, docs and release readiness.
 
 ## Decisions and assumptions
 
 - Use FastAPI and SQLite to keep the first deployment straightforward and inspectable.
 - Use a same-origin static frontend with no remote JavaScript or font dependencies.
-- Provide synthetic sample observations to make the first-run interface demonstrable; label them in the API and UI.
+- Provide synthetic sample observations for first-run demonstration; label them in the API and UI.
 - Treat operator-entered data as attributed but unverified.
 - Use deterministic thresholds as an initial triage aid; do not imply statistical calibration or predictive accuracy.
-- Do not introduce real-world feeds, authentication providers, hosted resources or new costs without an existing integration and explicit operational requirements.
+- Do not introduce live feeds, authentication providers, hosted resources or new costs without an existing integration and explicit operational requirements.
+- Public production use requires identity/access management, verified source integrations, source validation, model calibration, backups, monitoring and operational governance.

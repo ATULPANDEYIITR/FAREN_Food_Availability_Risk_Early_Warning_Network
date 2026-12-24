@@ -78,3 +78,17 @@ def test_request_body_limit_is_enforced(tmp_path):
     client = make_client(tmp_path, demo_data=False)
     response = client.post("/api/v1/observations", content=b"{}", headers={"Content-Length": str(1_048_577), "Content-Type": "application/json"})
     assert response.status_code == 413
+
+
+
+def test_dashboard_assets_are_served_and_work_with_strict_csp(tmp_path):
+    client = make_client(tmp_path)
+    page = client.get("/")
+    script = client.get("/assets/app.js")
+    stylesheet = client.get("/assets/app.css")
+
+    assert page.status_code == script.status_code == stylesheet.status_code == 200
+    assert 'style=' not in page.text
+    assert 'function localDateTimeValue(date = new Date())' in script.text
+    assert 'style.width' not in script.text
+    assert '.chart-progress' in stylesheet.text
