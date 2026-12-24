@@ -194,4 +194,6 @@ def test_advanced_dashboard_panels_are_present(tmp_path):
     assert 'id="anomaly-list"' in page.text
     assert 'id="scenario-form"' in page.text
     assert "async function submitScenario(event)" in script.text
+    assert "No observations yet. Record the first locally verified supply signal." in script.text
+    assert "item.source_type === \"synthetic\"" in script.text
     assert "/analytics/trends" in script.text

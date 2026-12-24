@@ -34,7 +34,7 @@ function updateStatus(health) {
   const isDemo = health.data_mode === "synthetic-demo"; const isMixed = health.data_mode === "mixed"; const isEmpty = health.data_mode === "empty";
   $("#connection-status").textContent = "Connected"; $(".status-dot").classList.remove("offline"); $("#workspace-indicator").classList.remove("offline");
   $("#data-mode-label").textContent = isEmpty ? "Empty workspace" : isDemo ? "Synthetic demo workspace" : isMixed ? "Mixed-source workspace" : "Operator data workspace";
-  $("#data-mode-description").textContent = isDemo ? "Illustrative records only. No live market feed is connected." : isMixed ? "Synthetic and operator-submitted observations are present." : "Records are operator-submitted and not independently verified.";
+  $("#data-mode-description").textContent = isEmpty ? "No observations yet. Record the first locally verified supply signal." : isDemo ? "Illustrative records only. No live market feed is connected." : isMixed ? "Synthetic and operator-submitted observations are present." : "Records are operator-submitted and not independently verified.";
   $("#api-version").textContent = `v${health.version}`; $("#workspace-count").textContent = health.observation_count.toLocaleString(); $("#footer-version").textContent = health.version;
 }
 
@@ -105,7 +105,7 @@ function renderAnomalies(result) {
     const marker = textElement("span", "anomaly-marker", "!");
     const detail = textElement("div", "anomaly-detail", "");
     detail.append(textElement("strong", "anomaly-title", `${item.metric_label} · ${item.commodity}`));
-    detail.append(textElement("span", "anomaly-sub", `${item.market} · ${item.region}`));
+    detail.append(textElement("span", "anomaly-sub", `${item.market} · ${item.region} · ${item.source_type === "synthetic" ? "Synthetic demo" : "Operator"}`));
     detail.append(textElement("span", "anomaly-sub", `Baseline ${item.baseline_median} → latest ${item.current_value}`));
     const statistic = item.modified_z_score === null ? "Stable baseline break" : `MAD z ${item.modified_z_score.toFixed(2)}`;
     row.append(marker, detail, textElement("span", "anomaly-stat", statistic)); root.append(row);

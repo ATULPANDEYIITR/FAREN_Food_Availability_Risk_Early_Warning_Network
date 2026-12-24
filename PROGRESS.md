@@ -54,7 +54,7 @@
 - Added per-region / market / commodity / provenance anomaly checks using median and median absolute deviation (MAD). At least five previous observations from the same provenance class are required; zero-variance baselines use an explicit materiality guard. Invalid and future-dated observations are excluded.
 - Added a bounded what-if scenario endpoint that returns baseline and scenario risk, severity, component contribution changes, applied deltas and clipped fields. Scenario results are never stored.
 - Replaced the Content-Length-only request limit with an ASGI middleware that counts body bytes across streamed chunks, even when Content-Length is absent.
-- Added dashboard panels for historical trends, anomaly review and scenario simulation.
+- Added dashboard panels for historical trends, anomaly review and scenario simulation, with explicit source labels and a distinct empty-workspace description.
 - Added API, domain and middleware tests for advanced analytics, bounded scenario inputs, non-persistence, insufficient history, source-separated MAD deviations, zero-variance baselines, chunked request bodies and empty-database behaviour.
 - Added a CI container job to build the Docker image, start it with demo data disabled, verify the empty-workspace health response and fetch the dashboard.
 - Added API reference and operator limitations to README and CHANGELOG.
