@@ -20,6 +20,7 @@
     <nav class="top-nav" aria-label="Primary navigation">
       <a class="nav-link active" href="#overview">Overview</a>
       <a class="nav-link" href="#observations">Observations</a>
+      <a class="nav-link" href="#analytics">Analytics</a>
       <a class="nav-link" href="#methodology">Methodology</a>
     </nav>
     <div class="top-actions">
@@ -81,6 +82,38 @@
       <div class="table-footer"><span id="table-provenance">Source attribution is retained with every record.</span><span id="table-page-label">Showing latest records</span></div>
     </section>
 
+
+    <section class="advanced-grid" id="analytics" aria-label="Advanced analytics and scenario tools">
+      <article class="panel analytics-panel">
+        <div class="panel-heading"><div><span class="section-kicker">HISTORICAL SIGNALS</span><h2>Risk trend · last 30 days</h2></div><span class="panel-meta">UTC daily buckets</span></div>
+        <p class="method-copy">Historical observations grouped by reporting day. Missing days are not interpolated.</p>
+        <div id="history-chart" class="history-chart" aria-live="polite"><p class="empty-state">Loading historical trend…</p></div>
+        <div class="history-foot"><span id="history-count">— observations</span><span>Recorded data only</span></div>
+      </article>
+      <article class="panel anomalies-panel">
+        <div class="panel-heading"><div><span class="section-kicker">ROBUST BASELINE CHECK</span><h2>Unusual movements</h2></div><span class="count-pill" id="anomaly-count">0</span></div>
+        <p class="method-copy">Latest values are compared with at least five earlier observations for the same region, market and commodity.</p>
+        <div id="anomaly-list" class="anomaly-list" aria-live="polite"><p class="empty-state">Checking historical baselines…</p></div>
+        <div class="history-foot"><span id="anomaly-coverage">Baseline coverage pending</span><span>Corroborate before action</span></div>
+      </article>
+      <article class="panel scenario-panel">
+        <div class="panel-heading"><div><span class="section-kicker">DECISION SUPPORT</span><h2>Supply stress scenario lab</h2><p>Test changes to a recorded observation without saving or changing the source record.</p></div><span class="method-badge">What-if only</span></div>
+        <form id="scenario-form" class="scenario-form">
+          <label class="field scenario-baseline"><span>Baseline observation</span><select id="scenario-observation" name="observation_id" required><option value="">Choose an observation</option></select></label>
+          <div class="scenario-fields">
+            <label class="field"><span>Stock cover change (days)</span><input name="stock_days_delta" type="number" min="-365" max="365" step="0.5" value="-3"></label>
+            <label class="field"><span>Price change shock (pp)</span><input name="price_change_delta_pct" type="number" min="-1000" max="1000" step="0.5" value="5"></label>
+            <label class="field"><span>Lead-time change (days)</span><input name="lead_time_delta_days" type="number" min="-365" max="365" step="0.5" value="2"></label>
+            <label class="field"><span>Supplier coverage change (pp)</span><input name="supply_coverage_delta_pct" type="number" min="-100" max="100" step="0.5" value="-10"></label>
+            <label class="field"><span>Demand pressure change (pp)</span><input name="demand_pressure_delta_pct" type="number" min="-500" max="500" step="0.5" value="10"></label>
+          </div>
+          <div class="scenario-footer"><span class="scenario-note">Changes are bounded by the model's input limits.</span><button class="button button-primary" id="run-scenario" type="submit">Run scenario <span aria-hidden="true">→</span></button></div>
+        </form>
+        <div id="scenario-result" class="scenario-result" role="status" aria-live="polite"><p class="empty-state">Choose a baseline and run a scenario to compare risk scores and factor contributions.</p></div>
+        <p class="scenario-disclaimer">This is a deterministic sensitivity calculation using the current heuristic weights. It is not a forecast, probability or supply guarantee.</p>
+      </article>
+    </section>
+
     <section class="bottom-grid">
       <article class="panel methodology-panel" id="methodology"><div class="panel-heading"><div><span class="section-kicker">TRANSPARENT BY DESIGN</span><h2>How risk is calculated</h2></div><span class="method-badge">Explainable model</span></div><p class="method-copy">A weighted index combines five operational signals. It helps teams prioritise review; it does not predict food shortages or certify the accuracy of submitted data.</p><div class="weight-list"><div class="weight-row"><span>Inventory cover</span><div class="weight-track"><i class="weight-30"></i></div><strong>30%</strong></div><div class="weight-row"><span>Supplier coverage</span><div class="weight-track"><i class="weight-25"></i></div><strong>25%</strong></div><div class="weight-row"><span>Price movement</span><div class="weight-track"><i class="weight-20"></i></div><strong>20%</strong></div><div class="weight-row"><span>Inbound lead time</span><div class="weight-track"><i class="weight-15"></i></div><strong>15%</strong></div><div class="weight-row"><span>Demand pressure</span><div class="weight-track"><i class="weight-10"></i></div><strong>10%</strong></div></div><div class="thresholds"><span><i class="level-dot low"></i>0–29 Low</span><span><i class="level-dot moderate"></i>30–49 Moderate</span><span><i class="level-dot high"></i>50–69 High</span><span><i class="level-dot critical"></i>70–100 Critical</span></div></article>
       <article class="panel capture-panel" id="add-observation"><div class="panel-heading"><div><span class="section-kicker">CONTRIBUTE A SIGNAL</span><h2>Record an observation</h2></div><span class="capture-icon" aria-hidden="true">＋</span></div><p class="method-copy">Add a locally observed supply signal. Submissions are stored as operator-provided, not independently verified.</p>
@@ -98,7 +131,7 @@
         </div><div class="form-footer"><span id="form-message" role="status" aria-live="polite">All fields are required.</span><button class="button button-primary" type="submit" id="submit-observation"><span>Save observation</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button></div></form>
       </article>
     </section>
-    <footer class="footer"><div class="footer-brand"><span class="brand-mark small-mark" aria-hidden="true">F</span><strong>FAREN</strong><span>Food Availability Risk Early-Warning Network</span></div><div class="footer-meta"><span>Version <span id="footer-version">0.1.0</span></span><span>Local-first · Source-aware · Explainable</span><a href="/api/docs">API reference ↗</a></div></footer>
+    <footer class="footer"><div class="footer-brand"><span class="brand-mark small-mark" aria-hidden="true">F</span><strong>FAREN</strong><span>Food Availability Risk Early-Warning Network</span></div><div class="footer-meta"><span>Version <span id="footer-version">0.2.0</span></span><span>Local-first · Source-aware · Explainable</span><a href="/api/docs">API reference ↗</a></div></footer>
   </main>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 </body>

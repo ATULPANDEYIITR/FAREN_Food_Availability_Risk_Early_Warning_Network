@@ -1,7 +1,7 @@
 "use strict";
 
 const API = "/api/v1";
-const state = { observations: [], summary: null, toastTimer: null };
+const state = { observations: [], summary: null, trends: [], toastTimer: null };
 const $ = (selector) => document.querySelector(selector);
 
 function textElement(tag, className, value) {
@@ -70,6 +70,109 @@ function renderPriorityList(items) {
   });
 }
 
+
+function renderTrends(items, total) {
+  const root = $("#history-chart"); root.replaceChildren();
+  $("#history-count").textContent = `${total} observations`;
+  if (!items.length) {
+    root.append(textElement("p", "empty-state", "No observations were recorded in the selected 30-day window."));
+    return;
+  }
+  items.forEach((item) => {
+    const row = textElement("div", "history-row", "");
+    row.append(textElement("span", "history-date", new Intl.DateTimeFormat(undefined, { day: "2-digit", month: "short" }).format(new Date(`${item.period}T00:00:00Z`))));
+    const track = textElement("div", "history-track", "");
+    const level = item.average_risk >= 70 ? "critical" : item.average_risk >= 50 ? "high" : item.average_risk >= 30 ? "moderate" : "low";
+    const progress = document.createElement("progress"); progress.className = `history-progress ${level}`; progress.max = 100; progress.value = item.average_risk;
+    progress.setAttribute("aria-label", `${item.period}: average risk ${item.average_risk} out of 100`); track.append(progress);
+    row.append(track, textElement("strong", "history-value", item.average_risk.toFixed(1)));
+    row.append(textElement("span", "history-sample", `${item.observation_count} obs`)); root.append(row);
+  });
+}
+
+function renderAnomalies(result) {
+  const root = $("#anomaly-list"); root.replaceChildren();
+  $("#anomaly-count").textContent = String(result.anomaly_count);
+  $("#anomaly-coverage").textContent = `${result.eligible_series_count} eligible · ${result.insufficient_history_count} need more history`;
+  if (!result.items.length) {
+    const message = result.eligible_series_count === 0
+      ? "Repeated history is still required. Each market and commodity series needs at least five earlier observations."
+      : "No adverse statistical deviations met the current review thresholds.";
+    root.append(textElement("p", "empty-state", message)); return;
+  }
+  result.items.slice(0, 5).forEach((item) => {
+    const row = textElement("div", "anomaly-item", "");
+    const marker = textElement("span", "anomaly-marker", "!");
+    const detail = textElement("div", "anomaly-detail", "");
+    detail.append(textElement("strong", "anomaly-title", `${item.metric_label} · ${item.commodity}`));
+    detail.append(textElement("span", "anomaly-sub", `${item.market} · ${item.region}`));
+    detail.append(textElement("span", "anomaly-sub", `Baseline ${item.baseline_median} → latest ${item.current_value}`));
+    const statistic = item.modified_z_score === null ? "Stable baseline break" : `MAD z ${item.modified_z_score.toFixed(2)}`;
+    row.append(marker, detail, textElement("span", "anomaly-stat", statistic)); root.append(row);
+  });
+}
+
+function populateScenarioOptions(items) {
+  const select = $("#scenario-observation"); const selected = select.value;
+  select.replaceChildren(new Option("Choose an observation", ""));
+  items.forEach((item) => {
+    const label = `${item.commodity} · ${item.market} · ${item.region} · ${item.risk_score.toFixed(1)} risk`;
+    select.add(new Option(label, String(item.id)));
+  });
+  if (items.some((item) => String(item.id) === selected)) select.value = selected;
+}
+
+async function submitScenario(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  if (!form.reportValidity()) return;
+  const selectedId = $("#scenario-observation").value;
+  const baseline = state.observations.find((item) => String(item.id) === selectedId);
+  if (!baseline) { showToast("Choose an observation to use as the scenario baseline.", true); return; }
+  const button = $("#run-scenario"); const resultRoot = $("#scenario-result");
+  button.disabled = true; resultRoot.replaceChildren(textElement("p", "empty-state", "Calculating scenario…"));
+  const data = new FormData(form);
+  const payload = {
+    baseline: {
+      region: baseline.region, market: baseline.market, commodity: baseline.commodity,
+      observed_at: baseline.observed_at, stock_days: Number(baseline.stock_days),
+      price_change_pct: Number(baseline.price_change_pct), lead_time_days: Number(baseline.lead_time_days),
+      supply_coverage_pct: Number(baseline.supply_coverage_pct), demand_pressure_pct: Number(baseline.demand_pressure_pct),
+      source_name: baseline.source_name || "Operator submitted",
+    },
+    adjustments: {
+      stock_days_delta: Number(data.get("stock_days_delta")),
+      price_change_delta_pct: Number(data.get("price_change_delta_pct")),
+      lead_time_delta_days: Number(data.get("lead_time_delta_days")),
+      supply_coverage_delta_pct: Number(data.get("supply_coverage_delta_pct")),
+      demand_pressure_delta_pct: Number(data.get("demand_pressure_delta_pct")),
+    },
+  };
+  try {
+    const result = await request("/scenarios/assess", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    resultRoot.replaceChildren();
+    const headline = textElement("div", "scenario-headline", "");
+    headline.append(textElement("div", "scenario-score", `${result.baseline.risk_score.toFixed(1)} → ${result.scenario.risk_score.toFixed(1)}`));
+    const delta = result.risk_score_change > 0 ? `+${result.risk_score_change.toFixed(1)} risk points` : `${result.risk_score_change.toFixed(1)} risk points`;
+    headline.append(textElement("span", result.risk_score_change > 0 ? "scenario-delta adverse" : "scenario-delta", delta));
+    headline.append(textElement("span", `risk-pill ${riskClass(result.scenario.risk_level)}`, result.scenario.risk_level));
+    resultRoot.append(headline);
+    const changeList = textElement("div", "scenario-changes", "");
+    Object.entries(result.component_contribution_changes).forEach(([key, value]) => {
+      const row = textElement("div", "scenario-change", "");
+      row.append(textElement("span", "", key.replaceAll("_", " ")));
+      row.append(textElement("strong", value > 0 ? "adverse-change" : "favourable-change", `${value > 0 ? "+" : ""}${value.toFixed(1)}`));
+      changeList.append(row);
+    });
+    resultRoot.append(changeList);
+    if (result.clipped_fields.length) resultRoot.append(textElement("p", "scenario-clipped", `Input bounds applied to: ${result.clipped_fields.join(", ")}.`));
+    resultRoot.append(textElement("p", "scenario-interpretation", "No observation was saved or changed. Review the assumptions before interpreting the result."));
+  } catch (error) {
+    resultRoot.replaceChildren(textElement("p", "form-message-error", error.message));
+    showToast(error.message, true);
+  } finally { button.disabled = false; }
+}
+
 function renderObservations(items) {
   const body = $("#observations-body"); body.replaceChildren(); $("#table-count").textContent = `${items.length} record${items.length === 1 ? "" : "s"}`;
   $("#table-page-label").textContent = `Showing ${items.length} latest record${items.length === 1 ? "" : "s"}`;
@@ -98,9 +201,9 @@ async function refreshDashboard() {
     const health = await request("/health"); updateStatus(health);
     const query = new URLSearchParams(); if ($("#region-filter").value) query.set("region", $("#region-filter").value);
     if ($("#commodity-filter").value) query.set("commodity", $("#commodity-filter").value); const suffix = query.toString() ? `?${query.toString()}` : "";
-    const [summary, observations, options] = await Promise.all([request(`/summary${suffix}`), request(`/observations?${query.toString()}${query.toString() ? "&" : ""}limit=100`), request("/options")]);
+    const filterSuffix = query.toString() ? `&${query.toString()}` : "";\n    const [summary, observations, options, trends, anomalies] = await Promise.all([\n      request(`/summary${suffix}`),\n      request(`/observations?${query.toString()}${query.toString() ? "&" : ""}limit=100`),\n      request("/options"),\n      request(`/analytics/trends?days=30&bucket=day${filterSuffix}`),\n      request(`/analytics/anomalies?${query.toString()}`)\n    ]);
     state.summary = summary; state.observations = observations.items; populateSelect($("#region-filter"), options.regions, "All regions"); populateSelect($("#commodity-filter"), options.commodities, "All commodities");
-    renderSummary(summary); renderObservations(observations.items);
+    renderSummary(summary); renderObservations(observations.items);\n    state.trends = trends.items; renderTrends(trends.items, trends.observation_count); renderAnomalies(anomalies); populateScenarioOptions(observations.items);
     $("#last-updated").textContent = `Updated ${new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(new Date())}`;
   } catch (error) {
     $("#connection-status").textContent = "Unavailable"; $(".status-dot").classList.add("offline"); $("#workspace-indicator").classList.add("offline"); showToast(error.message || "Unable to reach the FAREN API.", true);
@@ -140,4 +243,4 @@ function localDateTimeValue(date = new Date()) {
 function initialiseForm() { $("#observation-form").elements.observed_at.value = localDateTimeValue(); }
 $("#refresh-button").addEventListener("click", refreshDashboard); $("#region-filter").addEventListener("change", refreshDashboard);
 $("#commodity-filter").addEventListener("change", refreshDashboard); $("#export-button").addEventListener("click", exportCsv);
-$("#observation-form").addEventListener("submit", submitObservation); initialiseForm(); refreshDashboard();
+$("#observation-form").addEventListener("submit", submitObservation);\n$("#scenario-form").addEventListener("submit", submitScenario); initialiseForm(); refreshDashboard();
