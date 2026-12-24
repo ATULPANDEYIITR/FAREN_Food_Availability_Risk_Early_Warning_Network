@@ -19,6 +19,12 @@ FAREN is a source-aware monitoring workspace for food-availability signals. Its 
 - [x] Add Docker and Compose deployment configuration with a persistent volume and health check.
 - [x] Update README, changelog, environment example, ignore rules and security/contribution guidance.
 - [x] Verify hosted GitHub Actions matrix success on all three Python versions, including Node syntax and `pip check`.
+- [x] Add UTC daily/weekly risk trend analytics over recorded observations.
+- [x] Add robust median/MAD anomaly review with a minimum same-series history requirement.
+- [x] Add bounded, non-persistent scenario sensitivity analysis.
+- [x] Enforce request body limits across declared and streamed/chunked request bodies.
+- [x] Add dashboard views for trends, anomaly review and scenario comparison.
+- [x] Add tests for advanced analytics, scenario safety and chunked request limits.
 - [ ] Create and push the requested `backup-before-agent` Git tag. The connected GitHub interface has no tag-creation action; the exact original commit is preserved on a remote branch of that name instead.
 - [ ] Perform a fresh network clone from GitHub and run the README procedure from that clone. Direct clone access is blocked in this execution environment by DNS resolution failure for `github.com`; GitHub Actions did successfully check out and test the pushed repository.
 - [ ] Build and run the Docker image locally. Docker CLI is unavailable in this execution environment.
@@ -26,11 +32,11 @@ FAREN is a source-aware monitoring workspace for food-availability signals. Its 
 
 ## Prioritised milestones
 
-1. **Foundation and data integrity:** package structure, configuration, SQLite repository, explicit provenance.
-2. **Core domain:** bounded input schema, explainable weighting, deterministic severity thresholds and operational review prompts.
-3. **Application experience:** dashboard, filters, priority queue, register, source labels, observation capture and CSV export.
-4. **Quality and security:** unit/API tests, request-size bounds, response headers, parameterised queries and input validation.
-5. **Delivery:** CI, container configuration, health checks, docs and release readiness.
+1. **Foundation and data integrity:** complete for the SQLite prototype; production database and operational access controls remain future work.
+2. **Core domain:** explainable scoring, historical trends, robust anomaly screening and scenario sensitivity analysis are implemented.
+3. **Application experience:** dashboard, filters, priority queue, register, source labels, observation capture, CSV export and advanced analytics tools are implemented.
+4. **Quality and security:** unit/API tests, streamed request-size bounds, response headers, parameterised queries, input validation and dependency audit are implemented.
+5. **Delivery:** CI and container configuration are implemented; live deployment, image build validation and production operations remain pending.
 
 ## Decisions and assumptions
 

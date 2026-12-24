@@ -2,6 +2,19 @@
 
 All notable changes to FAREN are documented here.
 
+## [0.2.0] - 2026-12-24
+
+### Added
+- Historical daily and weekly risk trend aggregation with UTC bucketing.
+- Median / median absolute deviation based anomaly review with a five-observation minimum baseline and zero-variance materiality guard.
+- Non-persistent, bounded what-if scenario assessment with risk-level and component-contribution deltas.
+- ASGI request-body byte limits that protect against chunked payloads without Content-Length.
+- Advanced dashboard panels for historical trends, anomalies and a scenario lab.
+- Tests for trend aggregation, anomaly baselines, scenario safety and streamed request limits.
+
+### Changed
+- Version updated to 0.2.0.
+
 ## [0.1.0] - 2026-12-24
 
 ### Added

@@ -13,6 +13,10 @@ FAREN brings inventory cover, price movement, inbound lead time, supplier covera
 - **Observation register:** filter by region and commodity, inspect source attribution and export the current view to CSV.
 - **Observation capture:** record stock cover, recent price movement, lead time, supplier coverage and demand pressure.
 - **Explainable scoring:** every record includes its overall score, component scores, weights and suggested review actions.
+- **Historical analytics:** daily and weekly risk trends use recorded observations only, with explicit UTC buckets and no interpolation of missing dates.
+- **Robust anomaly review:** median and median absolute deviation (MAD) compare a latest value with at least five earlier records for the same region, market and commodity.
+- **Scenario lab:** apply bounded changes to a selected observation and inspect the resulting score, severity and component contributions without saving the scenario.
+- **Streaming request protection:** request bodies are byte-counted even when sent in chunks without a Content-Length header.
 - **Persistent storage:** SQLite with parameterised queries, constraints, indexes and write-ahead logging.
 - **API:** versioned endpoints and an OpenAPI reference at `/api/docs`.
 - **Operations:** environment configuration, health endpoint, Docker image, Compose deployment and GitHub Actions CI.
@@ -144,6 +148,9 @@ All application endpoints are under `/api/v1`.
 | `POST` | `/observations` | Validate and store an operator observation. Returns HTTP 201. |
 | `GET` | `/alerts` | Highest-scoring observations at Moderate level or above. Optional `limit` (1–100). |
 | `GET` | `/summary` | Aggregate metrics, score distribution, commodity risk and top alerts. Optional `region`, `commodity`. |
+| `GET` | `/analytics/trends` | Historical daily or weekly observations and average risk. Optional `days` (1–365), `bucket` (`day` or `week`), `region`, `commodity`. |
+| `GET` | `/analytics/anomalies` | Latest adverse deviations from a same-market baseline. Requires at least five prior records. Optional `region`, `commodity`, `baseline_window` (5–30). |
+| `POST` | `/scenarios/assess` | Compare a baseline observation with bounded what-if changes. Does not persist either the scenario or its result. |
 
 Interactive API documentation: `/api/docs`. OpenAPI JSON: `/api/openapi.json`.
 
@@ -167,6 +174,36 @@ curl -X POST http://127.0.0.1:8000/api/v1/observations \
 ```
 
 The server assigns `source_type=operator`; clients cannot mark an observation as synthetic or assign a different provenance category through this endpoint. Invalid ranges, blank required fields and unknown properties are rejected.
+
+### Example: assess a non-persistent scenario
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/scenarios/assess \
+  -H "Content-Type: application/json" \
+  -d '{
+    "baseline": {
+      "region": "North Zone",
+      "market": "Aster Hub",
+      "commodity": "Rice",
+      "observed_at": "2026-12-24T08:00:00Z",
+      "stock_days": 12,
+      "price_change_pct": 8.5,
+      "lead_time_days": 9,
+      "supply_coverage_pct": 82,
+      "demand_pressure_pct": 12,
+      "source_name": "Operator submitted"
+    },
+    "adjustments": {
+      "stock_days_delta": -3,
+      "price_change_delta_pct": 5,
+      "lead_time_delta_days": 2,
+      "supply_coverage_delta_pct": -10,
+      "demand_pressure_delta_pct": 10
+    }
+  }'
+```
+
+The response includes baseline and scenario scores, component contribution changes, the applied changes after boundary clipping, and an explicit `persisted: false` flag. It is a deterministic sensitivity analysis, not a forecast.
 
 ## Architecture
 
@@ -231,17 +268,19 @@ The Compose file uses a persistent named volume for the SQLite database and a co
 
 ## Security and limitations
 
-- JSON request bodies with a declared size above 1 MiB are rejected.
+- Request bodies above 1 MiB are rejected even when a client streams chunks without a Content-Length header.
 - Numeric inputs have explicit bounds; unexpected fields are forbidden.
 - SQL queries use bound parameters.
 - Browser security headers include a same-origin Content Security Policy, frame restrictions and MIME sniffing protection.
 - No CORS origins are enabled by default.
 - No credentials, external data integrations, real market feeds or independent source verification are included.
 - SQLite is appropriate for a small single-instance workspace, not a substitute for a managed, replicated production data platform.
+- Anomaly detection requires a minimum same-market history and highlights deviations for corroboration; it does not identify a cause.
+- Scenario assessment is a bounded deterministic sensitivity calculation, not a forecast.
 - No automated shortage forecasts, causal claims or policy recommendations are produced.
 
 See [SECURITY.md](SECURITY.md) for reporting guidance and [CONTRIBUTING.md](CONTRIBUTING.md) for development rules.
 
 ## Project status
 
-The repository is an operational prototype foundation. The core dashboard, validated observation API, explainable scoring, local persistence, tests and container packaging are implemented. Production use still requires organisation-specific data integration, identity and access management, independent data validation, model calibration, operational monitoring and a deployment environment.
+The repository is an advanced operational prototype foundation. The dashboard, validated observation API, explainable scoring, historical trend analytics, robust anomaly review, non-persistent scenario simulation, local persistence, tests and container packaging are implemented. Production use still requires organisation-specific data integration, identity and access management, independent data validation, model calibration, operational monitoring and a deployment environment.
