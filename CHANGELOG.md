@@ -10,7 +10,8 @@ All notable changes to FAREN are documented here.
 - Non-persistent, bounded what-if scenario assessment with risk-level and component-contribution deltas.
 - ASGI request-body byte limits that protect against chunked payloads without Content-Length.
 - Advanced dashboard panels for historical trends, anomalies and a scenario lab.
-- Tests for trend aggregation, anomaly baselines, scenario safety and streamed request limits.
+- Tests for trend aggregation, source-separated anomaly baselines, scenario safety, streamed request limits and empty-database behaviour.
+- Container build and runtime smoke verification in GitHub Actions.
 
 ### Changed
 - Version updated to 0.2.0.

@@ -24,7 +24,8 @@ FAREN is a source-aware monitoring workspace for food-availability signals. Its 
 - [x] Add bounded, non-persistent scenario sensitivity analysis.
 - [x] Enforce request body limits across declared and streamed/chunked request bodies.
 - [x] Add dashboard views for trends, anomaly review and scenario comparison.
-- [x] Add tests for advanced analytics, scenario safety and chunked request limits.
+- [x] Add tests for advanced analytics, scenario safety, chunked request limits and empty database state.
+- [x] Add CI container image build and API/dashboard smoke test.
 - [ ] Create and push the requested `backup-before-agent` Git tag. The connected GitHub interface has no tag-creation action; the exact original commit is preserved on a remote branch of that name instead.
 - [ ] Perform a fresh network clone from GitHub and run the README procedure from that clone. Direct clone access is blocked in this execution environment by DNS resolution failure for `github.com`; GitHub Actions did successfully check out and test the pushed repository.
 - [ ] Build and run the Docker image locally. Docker CLI is unavailable in this execution environment.

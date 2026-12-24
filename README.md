@@ -17,9 +17,10 @@ FAREN brings inventory cover, price movement, inbound lead time, supplier covera
 - **Robust anomaly review:** source-specific median and median absolute deviation (MAD) compare a latest value with at least five earlier records for the same region, market, commodity and provenance type. Invalid and future-dated observations are excluded.
 - **Scenario lab:** apply bounded changes to a selected observation and inspect the resulting score, severity and component contributions without saving the scenario.
 - **Streaming request protection:** request bodies are byte-counted even when sent in chunks without a Content-Length header.
+- **Empty-state clarity:** a fresh database is identified explicitly instead of being labelled as operator data.
 - **Persistent storage:** SQLite with parameterised queries, constraints, indexes and write-ahead logging.
 - **API:** versioned endpoints and an OpenAPI reference at `/api/docs`.
-- **Operations:** environment configuration, health endpoint, Docker image, Compose deployment and GitHub Actions CI.
+- **Operations:** environment configuration, health endpoint, Docker image, Compose deployment and GitHub Actions CI, including a container build and smoke test.
 - **Accessibility and responsive layout:** semantic sections, labelled controls, keyboard focus states, reduced-motion support and mobile layouts.
 
 ## Quick start
@@ -142,7 +143,7 @@ All application endpoints are under `/api/v1`.
 
 | Method | Endpoint | Purpose |
 |---|---|---|
-| `GET` | `/health` | Service status, version, data mode and record count. |
+| `GET` | `/health` | Service status, version, data mode (`empty`, `synthetic-demo`, `mixed` or `operator-submitted`) and record count. |
 | `GET` | `/options` | Available region and commodity filter values. |
 | `GET` | `/observations` | Latest observations with calculated assessments. Optional `region`, `commodity`, `limit` (1–500). |
 | `POST` | `/observations` | Validate and store an operator observation. Returns HTTP 201. |
