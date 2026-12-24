@@ -38,3 +38,25 @@ class ObservationCreate(BaseModel):
         if value.tzinfo is None:
             return value.replace(tzinfo=timezone.utc)
         return value.astimezone(timezone.utc)
+
+
+
+class ScenarioAdjustments(BaseModel):
+    """Bounded absolute changes applied to a baseline observation."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    stock_days_delta: float = Field(default=0, ge=-365, le=365, allow_inf_nan=False)
+    price_change_delta_pct: float = Field(default=0, ge=-1000, le=1000, allow_inf_nan=False)
+    lead_time_delta_days: float = Field(default=0, ge=-365, le=365, allow_inf_nan=False)
+    supply_coverage_delta_pct: float = Field(default=0, ge=-100, le=100, allow_inf_nan=False)
+    demand_pressure_delta_pct: float = Field(default=0, ge=-500, le=500, allow_inf_nan=False)
+
+
+class ScenarioAssessmentRequest(BaseModel):
+    """A non-persistent what-if assessment from an operator-supplied baseline."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    baseline: ObservationCreate
+    adjustments: ScenarioAdjustments = Field(default_factory=ScenarioAdjustments)

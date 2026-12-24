@@ -82,3 +82,75 @@ def assess_risk(observation: Mapping[str, Any]) -> dict[str, Any]:
         "risk_components": breakdown,
         "recommendations": _recommendations(components),
     }
+
+
+
+SCENARIO_BOUNDS: dict[str, tuple[float, float]] = {
+    "stock_days": (0.0, 365.0),
+    "price_change_pct": (-100.0, 1000.0),
+    "lead_time_days": (0.0, 365.0),
+    "supply_coverage_pct": (0.0, 100.0),
+    "demand_pressure_pct": (-100.0, 500.0),
+}
+
+SCENARIO_FIELDS: dict[str, str] = {
+    "stock_days_delta": "stock_days",
+    "price_change_delta_pct": "price_change_pct",
+    "lead_time_delta_days": "lead_time_days",
+    "supply_coverage_delta_pct": "supply_coverage_pct",
+    "demand_pressure_delta_pct": "demand_pressure_pct",
+}
+
+
+def assess_scenario(
+    baseline: Mapping[str, Any],
+    adjustments: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Assess a bounded what-if scenario without persisting or forecasting it."""
+    baseline_values = {field: float(baseline[field]) for field in SCENARIO_BOUNDS}
+    scenario_values = dict(baseline_values)
+    applied_adjustments: dict[str, float] = {}
+    clipped_fields: list[str] = []
+    for adjustment_field, target_field in SCENARIO_FIELDS.items():
+        requested_delta = float(adjustments.get(adjustment_field, 0.0))
+        lower, upper = SCENARIO_BOUNDS[target_field]
+        requested_value = baseline_values[target_field] + requested_delta
+        adjusted_value = _clamp(requested_value, lower, upper)
+        scenario_values[target_field] = adjusted_value
+        applied_adjustments[target_field] = round(adjusted_value - baseline_values[target_field], 2)
+        if adjusted_value != requested_value:
+            clipped_fields.append(target_field)
+
+    baseline_assessment = assess_risk(baseline_values)
+    scenario_assessment = assess_risk(scenario_values)
+    component_changes = {
+        key: round(
+            scenario_assessment["risk_components"][key]["contribution"]
+            - baseline_assessment["risk_components"][key]["contribution"],
+            1,
+        )
+        for key in baseline_assessment["risk_components"]
+    }
+    return {
+        "persisted": False,
+        "baseline": {
+            "risk_score": baseline_assessment["risk_score"],
+            "risk_level": baseline_assessment["risk_level"],
+            "risk_components": baseline_assessment["risk_components"],
+        },
+        "scenario": {
+            "values": scenario_values,
+            "risk_score": scenario_assessment["risk_score"],
+            "risk_level": scenario_assessment["risk_level"],
+            "risk_components": scenario_assessment["risk_components"],
+            "recommendations": scenario_assessment["recommendations"],
+        },
+        "risk_score_change": round(
+            scenario_assessment["risk_score"] - baseline_assessment["risk_score"], 1
+        ),
+        "risk_level_changed": baseline_assessment["risk_level"] != scenario_assessment["risk_level"],
+        "component_contribution_changes": component_changes,
+        "applied_adjustments": applied_adjustments,
+        "clipped_fields": clipped_fields,
+        "interpretation": "Deterministic what-if calculation using the configured heuristic weights; it is not a forecast.",
+    }

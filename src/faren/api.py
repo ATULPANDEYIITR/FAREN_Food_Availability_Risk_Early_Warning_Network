@@ -15,8 +15,10 @@ from fastapi.staticfiles import StaticFiles
 
 from . import __version__
 from .config import Settings
-from .domain import assess_risk
-from .schemas import ObservationCreate
+from .analytics import build_trends, detect_anomalies
+from .domain import assess_risk, assess_scenario
+from .schemas import ObservationCreate, ScenarioAssessmentRequest
+from .security import RequestBodyLimitMiddleware
 from .storage import SQLiteStore
 
 LOGGER = logging.getLogger("faren")
@@ -54,19 +56,13 @@ def create_app(settings: Settings | None = None, store: SQLiteStore | None = Non
         redoc_url=None,
         openapi_url="/api/openapi.json",
     )
+    application.add_middleware(RequestBodyLimitMiddleware, max_bytes=config.max_request_bytes)
     application.state.store = repository
     application.state.settings = config
     application.mount("/assets", StaticFiles(directory=STATIC_DIR), name="assets")
 
     @application.middleware("http")
     async def apply_security_headers(request: Request, call_next):
-        declared_length = request.headers.get("content-length")
-        if declared_length:
-            try:
-                if int(declared_length) > config.max_request_bytes:
-                    return JSONResponse({"detail": "Request body exceeds the 1 MiB limit."}, status_code=413)
-            except ValueError:
-                return JSONResponse({"detail": "Invalid Content-Length header."}, status_code=400)
         response = await call_next(request)
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
@@ -168,6 +164,32 @@ def create_app(settings: Settings | None = None, store: SQLiteStore | None = Non
             "top_alerts": top_alerts[:5],
             "data_mode": _data_mode(rows),
         }
+
+    @application.get("/api/v1/analytics/trends", tags=["analytics"])
+    async def analytics_trends(
+        days: int = Query(default=30, ge=1, le=365),
+        bucket: str = Query(default="day", pattern="^(day|week)$"),
+        region: str | None = Query(default=None, max_length=80),
+        commodity: str | None = Query(default=None, max_length=80),
+    ) -> dict[str, Any]:
+        rows = repository.list(region=region, commodity=commodity, limit=10_000)
+        return build_trends(rows, days=days, bucket=bucket)
+
+    @application.get("/api/v1/analytics/anomalies", tags=["analytics"])
+    async def analytics_anomalies(
+        region: str | None = Query(default=None, max_length=80),
+        commodity: str | None = Query(default=None, max_length=80),
+        baseline_window: int = Query(default=12, ge=5, le=30),
+    ) -> dict[str, Any]:
+        rows = repository.list(region=region, commodity=commodity, limit=10_000)
+        return detect_anomalies(rows, baseline_window=baseline_window)
+
+    @application.post("/api/v1/scenarios/assess", tags=["scenarios"])
+    async def assess_scenario_endpoint(payload: ScenarioAssessmentRequest) -> dict[str, Any]:
+        return assess_scenario(
+            payload.baseline.model_dump(),
+            payload.adjustments.model_dump(),
+        )
 
     return application
 
