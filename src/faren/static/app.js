@@ -41,7 +41,7 @@ function updateStatus(health) {
 function renderSummary(summary) {
   setMetric("#metric-observations", summary.observation_count.toLocaleString()); setMetric("#metric-average", summary.average_risk.toFixed(1));
   setMetric("#metric-active", summary.active_alert_count.toLocaleString()); setMetric("#metric-critical", summary.critical_count.toLocaleString());
-  $("#average-track").style.width = `${Math.max(0, Math.min(100, summary.average_risk))}%`;
+  $("#average-track").value = Math.max(0, Math.min(100, summary.average_risk));
   $("#average-context").textContent = summary.average_risk >= 50 ? "Elevated pressure" : "Weighted index";
   $("#active-context").textContent = `${summary.high_count} high · ${summary.critical_count} critical`;
   $("#metric-observation-context").textContent = summary.data_mode === "synthetic-demo" ? "Synthetic examples" : "Selected view";
@@ -54,7 +54,7 @@ function renderCommodityChart(items) {
   items.forEach((item) => {
     const row = textElement("div", "chart-row", ""); row.append(textElement("span", "chart-label", item.commodity));
     const track = textElement("div", "chart-track", ""); const level = item.average_risk >= 70 ? "critical" : item.average_risk >= 50 ? "high" : item.average_risk >= 30 ? "moderate" : "low";
-    const fill = textElement("div", `chart-fill ${level}`, ""); fill.style.width = `${Math.max(1, Math.min(100, item.average_risk))}%`; track.append(fill);
+    const fill = document.createElement("progress"); fill.className = `chart-progress ${level}`; fill.max = 100; fill.value = Math.max(0, Math.min(100, item.average_risk)); fill.setAttribute("aria-label", `${item.commodity} average risk ${item.average_risk.toFixed(1)} out of 100`); track.append(fill);
     row.append(track, textElement("strong", "chart-value", item.average_risk.toFixed(1))); root.append(row);
   });
 }
@@ -111,7 +111,7 @@ function exportCsv() {
   if (!state.observations.length) { showToast("There are no observations to export.", true); return; }
   const columns = ["id", "observed_at", "region", "market", "commodity", "stock_days", "price_change_pct", "lead_time_days", "supply_coverage_pct", "demand_pressure_pct", "risk_score", "risk_level", "source_name", "source_type"];
   const textColumns = new Set(["region", "market", "commodity", "source_name", "source_type", "risk_level"]);
-  const escape = (value, key) => { let cell = String(value ?? ""); if (textColumns.has(key) && /^[\\t\\r\\n ]*[=+@]/.test(cell)) cell = `'${cell}`; if (textColumns.has(key) && /^[\\t\\r\\n ]*-[^0-9.]/.test(cell)) cell = `'${cell}`; return `"${cell.replaceAll('"', '""')}"`; };
+  const escape = (value, key) => { let cell = String(value ?? ""); if (textColumns.has(key) && /^[\t\r\n ]*[=+@]/.test(cell)) cell = "'" + cell; if (textColumns.has(key) && /^[\t\r\n ]*-[^0-9.]/.test(cell)) cell = "'" + cell; return `"${cell.replaceAll('"', '""')}"`; };
   const lines = [columns.join(","), ...state.observations.map((row) => columns.map((key) => escape(row[key], key)).join(","))];
   const blob = new Blob([`\uFEFF${lines.join("\r\n")}`], { type: "text/csv;charset=utf-8" }); const url = URL.createObjectURL(blob); const anchor = document.createElement("a");
   anchor.href = url; anchor.download = `faren-observations-${new Date().toISOString().slice(0, 10)}.csv`; document.body.append(anchor); anchor.click(); anchor.remove(); URL.revokeObjectURL(url); showToast("CSV export prepared.");
@@ -128,12 +128,12 @@ async function submitObservation(event) {
   try {
     const saved = await request("/observations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
     message.textContent = `Saved · ${saved.risk_level} risk (${saved.risk_score}/100).`; message.className = "form-message-success"; showToast(`Observation saved with ${saved.risk_level.toLowerCase()} risk.`);
-    form.reset(); form.elements.source_name.value = "Operator submitted"; form.elements.observed_at.value = new Date().toISOString().slice(0, 16); await refreshDashboard();
+    form.reset(); form.elements.source_name.value = "Operator submitted"; form.elements.observed_at.value = localDateTimeValue(); await refreshDashboard();
   } catch (error) { message.textContent = error.message; message.className = "form-message-error"; showToast(error.message, true); }
   finally { button.disabled = false; }
 }
 
-function initialiseForm() { $("#observation-form").elements.observed_at.value = new Date().toISOString().slice(0, 16); }
+function localDateTimeValue(date = new Date()) {\n  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);\n}\n\nfunction initialiseForm() { $("#observation-form").elements.observed_at.value = localDateTimeValue(); }
 $("#refresh-button").addEventListener("click", refreshDashboard); $("#region-filter").addEventListener("change", refreshDashboard);
 $("#commodity-filter").addEventListener("change", refreshDashboard); $("#export-button").addEventListener("click", exportCsv);
 $("#observation-form").addEventListener("submit", submitObservation); initialiseForm(); refreshDashboard();

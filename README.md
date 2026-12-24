@@ -35,7 +35,7 @@ Activate the virtual environment:
 
 ```bash
 # Windows PowerShell
-.\\.venv\\Scripts\\Activate.ps1
+.\.venv\Scripts\Activate.ps1
 
 # macOS / Linux
 source .venv/bin/activate
@@ -85,7 +85,7 @@ Use `.env.example` as the configuration reference and set the variables in your 
 1. Start the service and confirm the connection indicator reads **Connected**.
 2. Review the workspace status card. It identifies whether records are synthetic, operator-submitted or mixed.
 3. Filter the overview by region and commodity.
-4. Review commodity exposure and the priority queue. Select a signal in the observation register to interpret its inputs and source.
+4. Review commodity exposure and the priority queue. The observation register shows the latest inputs and source attribution.
 5. Add a new record using **Record an observation**. The server validates the numeric ranges, records the source name and calculates the risk assessment.
 6. Export the visible observation set as CSV for a controlled hand-off or separate analysis.
 
@@ -150,8 +150,8 @@ Interactive API documentation: `/api/docs`. OpenAPI JSON: `/api/openapi.json`.
 ### Example: submit an observation
 
 ```bash
-curl -X POST http://127.0.0.1:8000/api/v1/observations \\
-  -H "Content-Type: application/json" \\
+curl -X POST http://127.0.0.1:8000/api/v1/observations \
+  -H "Content-Type: application/json" \
   -d '{
     "region": "North Zone",
     "market": "Aster Hub",
