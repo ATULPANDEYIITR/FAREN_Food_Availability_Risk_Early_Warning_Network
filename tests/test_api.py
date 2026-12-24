@@ -92,3 +92,87 @@ def test_dashboard_assets_are_served_and_work_with_strict_csp(tmp_path):
     assert 'function localDateTimeValue(date = new Date())' in script.text
     assert 'style.width' not in script.text
     assert '.chart-progress' in stylesheet.text
+
+
+def test_scenario_assessment_is_explainable_and_not_persisted(tmp_path):
+    client = make_client(tmp_path, demo_data=False)
+    response = client.post(
+        "/api/v1/scenarios/assess",
+        json={
+            "baseline": valid_payload(),
+            "adjustments": {
+                "stock_days_delta": -10,
+                "supply_coverage_delta_pct": -15,
+                "lead_time_delta_days": 2,
+            },
+        },
+    )
+    assert response.status_code == 200
+    result = response.json()
+    assert result["persisted"] is False
+    assert result["risk_score_change"] > 0
+    assert result["scenario"]["risk_score"] > result["baseline"]["risk_score"]
+    assert "inventory" in result["component_contribution_changes"]
+    assert client.get("/api/v1/health").json()["observation_count"] == 0
+
+
+def test_scenario_adjustments_are_bounded(tmp_path):
+    client = make_client(tmp_path, demo_data=False)
+    response = client.post(
+        "/api/v1/scenarios/assess",
+        json={
+            "baseline": valid_payload(),
+            "adjustments": {"stock_days_delta": 999},
+        },
+    )
+    assert response.status_code == 422
+
+
+def test_historical_trends_support_daily_and_weekly_buckets(tmp_path):
+    from datetime import datetime, timedelta, timezone
+
+    client = make_client(tmp_path, demo_data=False)
+    base = datetime.now(timezone.utc)
+    for offset in range(3):
+        payload = valid_payload() | {
+            "observed_at": (base - timedelta(days=offset)).isoformat(),
+            "stock_days": 20 - offset,
+        }
+        assert client.post("/api/v1/observations", json=payload).status_code == 201
+
+    daily = client.get("/api/v1/analytics/trends?days=14&bucket=day").json()
+    weekly = client.get("/api/v1/analytics/trends?days=14&bucket=week").json()
+    assert daily["observation_count"] == 3
+    assert daily["bucket"] == "day"
+    assert len(daily["items"]) == 3
+    assert weekly["bucket"] == "week"
+    assert sum(item["observation_count"] for item in weekly["items"]) == 3
+    assert "no future values" in daily["interpretation"]
+
+
+def test_anomaly_endpoint_flags_adverse_deviation_after_minimum_history(tmp_path):
+    from datetime import datetime, timedelta, timezone
+
+    client = make_client(tmp_path, demo_data=False)
+    now = datetime.now(timezone.utc)
+    stock_series = [20, 21, 19, 20, 21, 2]
+    for index, stock_days in enumerate(stock_series):
+        payload = valid_payload() | {
+            "observed_at": (now - timedelta(days=len(stock_series) - index)).isoformat(),
+            "stock_days": stock_days,
+        }
+        assert client.post("/api/v1/observations", json=payload).status_code == 201
+
+    result = client.get("/api/v1/analytics/anomalies").json()
+    assert result["anomaly_count"] >= 1
+    assert result["items"][0]["metric"] == "stock_days"
+    assert result["items"][0]["review_status"] == "requires_corroboration"
+    assert result["items"][0]["baseline_observations"] == 5
+
+
+def test_anomaly_endpoint_reports_insufficient_history(tmp_path):
+    client = make_client(tmp_path, demo_data=False)
+    assert client.post("/api/v1/observations", json=valid_payload()).status_code == 201
+    result = client.get("/api/v1/analytics/anomalies").json()
+    assert result["anomaly_count"] == 0
+    assert result["insufficient_history_count"] == 1
