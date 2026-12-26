@@ -20,6 +20,8 @@ FAREN brings inventory cover, price movement, inbound lead time, supplier covera
 - **Empty-state clarity:** a fresh database is identified explicitly instead of being labelled as operator data.
 - **Persistent storage:** SQLite with parameterised queries, constraints, indexes and write-ahead logging.
 - **API:** versioned endpoints and an OpenAPI reference at `/api/docs`.
+- **Identity and permissions:** optional authenticated accounts with admin, operator and viewer roles, revocable sessions, CSRF protection, login throttling and administrator audit review.
+- **Recovery:** an online SQLite backup command that includes committed WAL data and verifies the copied database integrity.
 - **Operations:** environment configuration, health endpoint, Docker image, Compose deployment and GitHub Actions CI, including a container build and smoke test.
 - **Accessibility and responsive layout:** semantic sections, labelled controls, keyboard focus states, reduced-motion support and mobile layouts.
 
@@ -82,6 +84,12 @@ Use `.env.example` as the configuration reference and set the variables in your 
 | `FAREN_DB_PATH` | `data/faren.sqlite3` | SQLite database file. Use a persistent volume in deployment. |
 | `FAREN_DEMO_DATA` | `true` | Seed synthetic examples only when the database is empty. Set `false` for a production data environment. |
 | `FAREN_LOG_LEVEL` | `info` | Uvicorn logging level. |
+| `FAREN_AUTH_ENABLED` | `false` in local development | Require authenticated accounts. Docker Compose defaults this to `true`. |
+| `FAREN_BOOTSTRAP_ADMIN_USERNAME` | unset | Initial administrator username, required with the initial password when the first account is created. |
+| `FAREN_BOOTSTRAP_ADMIN_PASSWORD` | unset | Unique initial administrator password, 16–128 characters. |
+| `FAREN_COOKIE_SECURE` | follows authentication setting | Set `true` when served over HTTPS. |
+| `FAREN_SESSION_HOURS` | `8` | Session lifetime, from 1 to 24 hours. |
+| `FAREN_MAX_REQUEST_BYTES` | `1048576` | Maximum request body size, from 1 KiB to 10 MiB. |
 
 `FAREN_DEMO_DATA=false` does not delete existing synthetic records. Use a new, empty database for a clean production dataset. Never place a database containing sensitive operational information in source control.
 
@@ -144,7 +152,14 @@ All application endpoints are under `/api/v1`.
 | Method | Endpoint | Purpose |
 |---|---|---|
 | `GET` | `/health` | Service status, version, data mode (`empty`, `synthetic-demo`, `mixed` or `operator-submitted`), exact record count and per-source `source_counts`. |
-| `GET` | `/options` | Available region and commodity filter values. |
+| `GET` | `/options` | Available region and commodity filter values. Requires an authenticated account when authentication is enabled. |
+| `POST` | `/auth/login` | Authenticate and issue an HttpOnly session cookie. |
+| `GET` | `/auth/me` | Return the current authentication state and account role. |
+| `POST` | `/auth/logout` | Revoke the current session. Requires CSRF validation. |
+| `GET` | `/auth/users` | List workspace accounts. Administrator only. |
+| `POST` | `/auth/users` | Create an admin, operator or viewer account. Administrator only. |
+| `PATCH` | `/auth/users/{user_id}/status` | Activate/deactivate an account and revoke its sessions. Administrator only. |
+| `GET` | `/auth/audit` | Read the paginated audit trail. Administrator only. |
 | `GET` | `/observations` | Searchable, server-paginated observations with calculated assessments. Optional `region`, `commodity`, `q` (up to 120 characters), `limit` (1–500) and `offset` (0–1,000,000). |
 | `POST` | `/observations` | Validate and store an operator observation. Returns HTTP 201. |
 | `GET` | `/alerts` | Highest-scoring observations at Moderate level or above. Optional `limit` (1–100). |
@@ -271,9 +286,32 @@ docker compose down
 
 The Compose file uses a persistent named volume for the SQLite database and a container health check. The image runs as a non-root user. For production, set `FAREN_DEMO_DATA=false`, configure TLS at a trusted reverse proxy, restrict network access, back up the volume, monitor logs and implement an access-control policy. The application currently has no user authentication or role-based access control; do not expose it as a public multi-user service without adding those controls.
 
+## Authentication and roles
+
+Set `FAREN_AUTH_ENABLED=true` to require sign-in for workspace data and write operations. On the first start with an empty account table, configure both `FAREN_BOOTSTRAP_ADMIN_USERNAME` and `FAREN_BOOTSTRAP_ADMIN_PASSWORD`; the bootstrap password must be a unique secret of at least 16 characters. It is hashed with scrypt and is not stored in plaintext. Once an administrator exists, the bootstrap variables can be removed from the environment.
+
+Roles are enforced by the API, not just the interface:
+- **Viewer:** read observations, summaries and analytics.
+- **Operator:** viewer permissions plus submit observations.
+- **Administrator:** operator permissions plus account management and audit-log access.
+
+Sessions use random opaque tokens whose digests are stored in SQLite. Session cookies are HttpOnly, SameSite=Strict and Secure when `FAREN_COOKIE_SECURE=true`. State-changing authenticated requests require a session-bound CSRF token. Login failures are throttled after five failures for the same username/address pair. Deactivating an account revokes its sessions, and the last active administrator cannot be deactivated.
+
+For local development, authentication defaults to disabled and the API operates as a local-development administrator. This mode is intended only for loopback development and must not be exposed to a network. Docker Compose enables authentication by default and fails closed on first startup without bootstrap credentials. Behind HTTPS, keep `FAREN_COOKIE_SECURE=true`.
+
+## Database backup and recovery
+
+Create a consistent online backup without stopping the running service:
+
+```bash
+faren-backup --destination backups/faren-before-maintenance.sqlite3
+```
+
+The backup command refuses to overwrite an existing destination and runs SQLite `PRAGMA integrity_check` on the copy. It uses SQLite's online backup API, so committed WAL data is included. Store a second copy outside the host running FAREN and periodically test restoration into a separate environment. A backup is not a recovery plan until restoration has been tested.
+
 ## Security and limitations
 
-- Request bodies above 1 MiB are rejected even when a client streams chunks without a Content-Length header.
+- Request bodies above the configured limit (1 MiB by default) are rejected even when a client streams chunks without a Content-Length header.
 - Numeric inputs have explicit bounds; unexpected fields are forbidden.
 - SQL queries use bound parameters.
 - Browser security headers include a same-origin Content Security Policy, frame restrictions and MIME sniffing protection.

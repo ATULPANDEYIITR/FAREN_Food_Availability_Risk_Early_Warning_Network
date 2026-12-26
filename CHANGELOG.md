@@ -2,6 +2,22 @@
 
 All notable changes to FAREN are documented here.
 
+## [0.4.0] - 2026-12-26
+
+### Added
+- Optional persistent account authentication using salted scrypt password hashes and opaque, revocable server-side sessions.
+- Admin, operator and viewer API permissions, CSRF protection for authenticated mutations and database-backed login throttling.
+- Login/logout, observation and account lifecycle audit events with administrator-only retrieval.
+- Administrator bootstrap for an empty authenticated database and a last-active-administrator safeguard.
+- Dashboard sign-in, account management and audit review.
+- SQLite online backup command with overwrite protection and post-copy integrity verification.
+- Docker Compose authentication defaults and session/cookie/request-size configuration.
+
+### Changed
+- Version updated to 0.4.0.
+- SQLite schema extended additively for users, sessions, audit events and login throttling.
+- README, security policy and progress log updated for authenticated deployment and recovery procedures.
+
 ## [0.3.0] - 2026-12-26
 
 ### Added

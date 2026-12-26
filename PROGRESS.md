@@ -98,3 +98,25 @@
 - Summary, trend and anomaly analytics intentionally inspect at most 10,000 matching observations per request and expose truncation metadata when that cap is reached.
 - User authentication, role-based access, production data-provider integrations, independent source verification, model calibration and operational alert delivery remain out of scope until the required identity and data-provider decisions are available.
 - The development branch and PR #3 remain separate from `main`; the pull request has not been merged.
+
+
+## 2026-12-26 — Authenticated operations and backup/recovery
+
+### Implemented
+- Added scrypt password hashing with unique random salts and constant-time password verification.
+- Added persistent users with administrator, operator and viewer roles; session tokens are random, opaque and stored only as digests.
+- Added HttpOnly SameSite=Strict session cookies, optional Secure cookies, bounded session lifetimes and session revocation on account deactivation.
+- Added session-bound CSRF checks for authenticated state-changing API requests.
+- Added database-backed login throttling (five failed attempts followed by a ten-minute lockout for the username/address pair).
+- Added administrator bootstrap for an empty authenticated database; the initial password is hashed before storage.
+- Protected observation, summary, analytics, options and scenario endpoints behind authentication when enabled. Observation creation requires operator or administrator permissions.
+- Added administrator-only account creation, account activation/deactivation and audit-event retrieval, plus a last-active-administrator safeguard.
+- Added audit events for bootstrap, login success/failure, logout, observation creation and account changes.
+- Added a dashboard sign-in dialog, role-aware observation form visibility and administrator user/audit panels.
+- Added an online SQLite backup command with WAL-aware backup and integrity validation.
+- Updated package version to 0.4.0 and added production environment/deployment guidance.
+
+### Operational boundaries
+- Local Python development remains unauthenticated by default and must stay bound to loopback. Docker Compose enables authentication by default and requires a bootstrap administrator on an empty database.
+- TLS termination, secret injection, host firewalling, off-host backup storage and restore drills remain deployment responsibilities.
+- Approved real data integrations, source verification, model calibration and multi-instance database architecture remain necessary before claiming operational food-security monitoring.

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "faren-food-availability-risk-network"
-version = "0.3.0"
+version = "0.4.0"
 description = "An explainable food availability monitoring and early-warning workspace"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -15,6 +15,7 @@ test = ["httpx>=0.28,<1.0", "pytest>=9.0,<10.0"]
 
 [project.scripts]
 faren = "faren.main:run"
+faren-backup = "faren.backup:run"
 faren-backup = "faren.backup:run"
 
 [tool.setuptools.packages.find]

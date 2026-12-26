@@ -1,7 +1,7 @@
 "use strict";
 
 const API = "/api/v1";
-const state = { observations: [], summary: null, trends: [], toastTimer: null, observationOffset: 0, observationTotal: 0, pageSize: 25, searchTimer: null };
+const state = { observations: [], summary: null, trends: [], toastTimer: null, observationOffset: 0, observationTotal: 0, pageSize: 25, searchTimer: null, auth: null };
 const $ = (selector) => document.querySelector(selector);
 
 function textElement(tag, className, value) {
@@ -11,11 +11,107 @@ function textElement(tag, className, value) {
   return element;
 }
 
+function csrfCookie() {
+  const entry = document.cookie.split("; ").find((value) => value.startsWith("faren_csrf="));
+  return entry ? decodeURIComponent(entry.slice("faren_csrf=".length)) : "";
+}
+
 async function request(path, options = {}) {
-  const response = await fetch(`${API}${path}`, { ...options, headers: { Accept: "application/json", ...(options.headers || {}) } });
+  const headers = { Accept: "application/json", ...(options.headers || {}) };
+  const method = String(options.method || "GET").toUpperCase();
+  if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
+    const csrf = csrfCookie();
+    if (csrf && !headers["X-CSRF-Token"]) headers["X-CSRF-Token"] = csrf;
+  }
+  const response = await fetch(`${API}${path}`, {
+    ...options, credentials: "same-origin", headers,
+  });
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(typeof payload.detail === "string" ? payload.detail : "The request could not be completed.");
+  if (!response.ok) {
+    const error = new Error(typeof payload.detail === "string" ? payload.detail : "The request could not be completed.");
+    error.status = response.status;
+    throw error;
+  }
   return payload;
+}
+
+function renderAuth() {
+  const auth = state.auth || { auth_enabled: false, authenticated: true, user: { username: "local-development", role: "admin" } };
+  const enabled = Boolean(auth.auth_enabled);
+  const authenticated = Boolean(auth.authenticated);
+  const user = auth.user || {};
+  $("#auth-action").hidden = !enabled;
+  $("#auth-action").textContent = authenticated ? "Sign out" : "Sign in";
+  $("#user-identity").textContent = authenticated ? (user.username + " · " + user.role) : (enabled ? "Sign-in required" : "Local development");
+  $("#auth-gate").hidden = !(enabled && !authenticated);
+  document.body.classList.toggle("auth-required", enabled && !authenticated);
+  const admin = enabled && authenticated && user.role === "admin";
+  $("#administration").hidden = !admin;
+  $("#admin-nav").hidden = !admin;
+  $("#add-observation").hidden = authenticated && user.role === "viewer";
+}
+
+function openLogin() {
+  const dialog = $("#login-dialog");
+  if (!dialog.open) dialog.showModal();
+  $("#login-message").textContent = "";
+  $("#login-form").elements.username.focus();
+}
+
+async function initialiseApplication() {
+  try {
+    state.auth = await request("/auth/me");
+    renderAuth();
+    if (state.auth.auth_enabled && !state.auth.authenticated) return;
+    await refreshDashboard();
+  } catch (error) {
+    $("#connection-status").textContent = "Unavailable";
+    showToast(error.message || "Unable to initialise the FAREN workspace.", true);
+  }
+}
+
+async function loadAdministration() {
+  if (!state.auth?.auth_enabled || state.auth?.user?.role !== "admin") return;
+  const [users, audit] = await Promise.all([request("/auth/users"), request("/auth/audit?limit=50")]);
+  const list = $("#user-list"); list.replaceChildren();
+  if (!users.items.length) list.append(textElement("p", "empty-state", "No workspace accounts exist."));
+  users.items.forEach((user) => {
+    const row = textElement("div", "user-row", "");
+    const details = textElement("div", "user-details", "");
+    details.append(textElement("strong", "user-name", user.username));
+    details.append(textElement("span", "user-meta", user.role + " · " + (user.active ? "Active" : "Inactive")));
+    row.append(details);
+    if (user.active) {
+      const button = textElement("button", "button button-outline button-small", "Deactivate");
+      button.type = "button"; button.dataset.userId = String(user.id);
+      button.addEventListener("click", async () => {
+        if (!window.confirm("Deactivate " + user.username + "? Their active sessions will be revoked.")) return;
+        try {
+          await request("/auth/users/" + user.id + "/status", {
+            method: "PATCH", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ active: false }),
+          });
+          showToast("Account deactivated."); await loadAdministration();
+        } catch (error) { showToast(error.message, true); }
+      });
+      row.append(button);
+    }
+    list.append(row);
+  });
+  const body = $("#audit-body"); body.replaceChildren();
+  if (!audit.items.length) {
+    const row = document.createElement("tr"); const cell = textElement("td", "table-empty", "No audit events yet.");
+    cell.colSpan = 4; row.append(cell); body.append(row);
+  } else audit.items.forEach((event) => {
+    const row = document.createElement("tr");
+    row.append(
+      textElement("td", "", event.created_at),
+      textElement("td", "", event.actor_username || "System"),
+      textElement("td", "", event.action),
+      textElement("td", "", event.subject),
+    );
+    body.append(row);
+  });
 }
 
 function formatDate(value) {
@@ -225,9 +321,15 @@ async function refreshDashboard() {
     populateSelect($("#region-filter"), options.regions, "All regions"); populateSelect($("#commodity-filter"), options.commodities, "All commodities");
     renderSummary(summary); renderObservations(observations.items, observations.total_count, observations.offset, observations.limit);
     state.trends = trends.items; renderTrends(trends.items, trends.observation_count); renderAnomalies(anomalies); populateScenarioOptions(observations.items);
+    await loadAdministration();
     $("#last-updated").textContent = `Updated ${new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(new Date())}`;
   } catch (error) {
-    $("#connection-status").textContent = "Unavailable"; $(".status-dot").classList.add("offline"); $("#workspace-indicator").classList.add("offline"); showToast(error.message || "Unable to reach the FAREN API.", true);
+    if (error.status === 401 && state.auth?.auth_enabled) {
+      state.auth = { auth_enabled: true, authenticated: false, user: null };
+      renderAuth(); showToast("Your session has expired. Sign in again.", true);
+    } else {
+      $("#connection-status").textContent = "Unavailable"; $(".status-dot").classList.add("offline"); $("#workspace-indicator").classList.add("offline"); showToast(error.message || "Unable to reach the FAREN API.", true);
+    }
   } finally { button.disabled = false; }
 }
 
@@ -262,6 +364,49 @@ function localDateTimeValue(date = new Date()) {
 }
 
 function initialiseForm() { $("#observation-form").elements.observed_at.value = localDateTimeValue(); }
+
+$("#auth-action").addEventListener("click", async () => {
+  if (!state.auth?.authenticated) { openLogin(); return; }
+  try {
+    await request("/auth/logout", { method: "POST" });
+    state.auth = { auth_enabled: true, authenticated: false, user: null };
+    renderAuth(); showToast("You have signed out.");
+  } catch (error) { showToast(error.message, true); }
+});
+$("#open-login").addEventListener("click", openLogin);
+$("#cancel-login").addEventListener("click", () => $("#login-dialog").close());
+$("#login-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget; if (!form.reportValidity()) return;
+  const button = $("#login-submit"); button.disabled = true;
+  $("#login-message").textContent = "Signing in…";
+  try {
+    const formData = new FormData(form);
+    await request("/auth/login", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: formData.get("username"), password: formData.get("password") }),
+    });
+    state.auth = await request("/auth/me");
+    renderAuth(); form.reset(); $("#login-dialog").close();
+    await refreshDashboard(); showToast("Signed in successfully.");
+  } catch (error) { $("#login-message").textContent = error.message; }
+  finally { button.disabled = false; }
+});
+$("#user-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget; if (!form.reportValidity()) return;
+  const button = $("#create-user-button"); button.disabled = true;
+  const formData = new FormData(form);
+  try {
+    await request("/auth/users", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: formData.get("username"), password: formData.get("password"), role: formData.get("role") }),
+    });
+    form.reset(); $("#user-form-message").textContent = "Account created.";
+    showToast("Workspace account created."); await loadAdministration();
+  } catch (error) { $("#user-form-message").textContent = error.message; }
+  finally { button.disabled = false; }
+});
 $("#refresh-button").addEventListener("click", refreshDashboard);
 $("#region-filter").addEventListener("change", () => { state.observationOffset = 0; refreshDashboard(); });
 $("#commodity-filter").addEventListener("change", () => { state.observationOffset = 0; refreshDashboard(); });
@@ -277,4 +422,4 @@ $("#next-page").addEventListener("click", () => {
 });
 $("#export-button").addEventListener("click", exportCsv);
 $("#observation-form").addEventListener("submit", submitObservation);
-$("#scenario-form").addEventListener("submit", submitScenario); initialiseForm(); refreshDashboard();
+$("#scenario-form").addEventListener("submit", submitScenario); initialiseForm(); initialiseApplication();

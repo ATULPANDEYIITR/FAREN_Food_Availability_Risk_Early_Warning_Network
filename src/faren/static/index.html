@@ -22,9 +22,12 @@
       <a class="nav-link" href="#observations">Observations</a>
       <a class="nav-link" href="#analytics">Analytics</a>
       <a class="nav-link" href="#methodology">Methodology</a>
+      <a class="nav-link" href="#administration" id="admin-nav" hidden>Administration</a>
     </nav>
     <div class="top-actions">
       <span class="system-status"><span class="status-dot"></span><span id="connection-status">Connecting</span></span>
+      <span class="user-identity" id="user-identity">Checking account…</span>
+      <button class="button button-quiet button-small" id="auth-action" type="button" hidden>Sign in</button>
       <button class="button button-quiet button-small" id="refresh-button" type="button" title="Refresh dashboard data">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg>
         Refresh
@@ -33,6 +36,12 @@
   </header>
 
   <main id="main-content" class="page-shell">
+    <section id="auth-gate" class="auth-gate" hidden aria-labelledby="auth-gate-title">
+      <span class="section-kicker">SECURE WORKSPACE</span>
+      <h1 id="auth-gate-title">Sign in to FAREN</h1>
+      <p>Use your assigned account to access food availability observations and operational analytics.</p>
+      <button class="button button-primary" id="open-login" type="button">Sign in securely</button>
+    </section>
     <section id="overview" class="hero-section" aria-labelledby="page-title">
       <div class="hero-copy">
         <div class="eyebrow"><span class="eyebrow-line"></span> SUPPLY RESILIENCE MONITOR</div>
@@ -139,8 +148,40 @@
         </div><div class="form-footer"><span id="form-message" role="status" aria-live="polite">All fields are required.</span><button class="button button-primary" type="submit" id="submit-observation"><span>Save observation</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button></div></form>
       </article>
     </section>
+    <section id="administration" class="panel administration-panel" hidden aria-labelledby="administration-title">
+      <div class="panel-heading"><div><span class="section-kicker">ACCESS GOVERNANCE</span><h2 id="administration-title">Workspace administration</h2><p>Manage accounts and review security-relevant activity.</p></div><span class="method-badge">Administrator only</span></div>
+      <div class="admin-grid">
+        <form id="user-form" class="user-form">
+          <h3>Create account</h3>
+          <label class="field"><span>Username</span><input name="username" minlength="3" maxlength="50" pattern="[A-Za-z0-9_.-]+" required autocomplete="off"></label>
+          <label class="field"><span>Temporary password</span><input name="password" type="password" minlength="12" maxlength="128" required autocomplete="new-password"></label>
+          <label class="field"><span>Role</span><select name="role"><option value="viewer">Viewer · read only</option><option value="operator">Operator · record observations</option><option value="admin">Administrator · manage workspace</option></select></label>
+          <div class="form-footer"><span id="user-form-message" role="status" aria-live="polite"></span><button class="button button-primary" type="submit" id="create-user-button">Create account</button></div>
+        </form>
+        <div class="admin-users">
+          <h3>Workspace accounts</h3>
+          <div id="user-list" class="user-list" aria-live="polite"><p class="empty-state">Loading accounts…</p></div>
+        </div>
+      </div>
+      <div class="admin-audit">
+        <div class="panel-heading"><div><span class="section-kicker">ACCOUNTABILITY</span><h3>Recent audit events</h3></div><span class="panel-meta">Newest first</span></div>
+        <div class="table-wrap"><table><thead><tr><th>TIME (UTC)</th><th>ACTOR</th><th>EVENT</th><th>SUBJECT</th></tr></thead><tbody id="audit-body"><tr><td colspan="4" class="table-empty">Loading audit events…</td></tr></tbody></table></div>
+      </div>
+    </section>
     <footer class="footer"><div class="footer-brand"><span class="brand-mark small-mark" aria-hidden="true">F</span><strong>FAREN</strong><span>Food Availability Risk Early-Warning Network</span></div><div class="footer-meta"><span>Version <span id="footer-version">0.2.0</span></span><span>Local-first · Source-aware · Explainable</span><a href="/api/docs">API reference ↗</a></div></footer>
   </main>
+  <dialog id="login-dialog" class="login-dialog" aria-labelledby="login-title">
+    <form id="login-form" class="login-card">
+      <span class="brand-mark" aria-hidden="true">F</span>
+      <span class="section-kicker">AUTHENTICATED ACCESS</span>
+      <h2 id="login-title">Welcome back</h2>
+      <p>Enter your FAREN workspace credentials.</p>
+      <label class="field"><span>Username</span><input name="username" minlength="3" maxlength="50" required autocomplete="username"></label>
+      <label class="field"><span>Password</span><input name="password" type="password" required autocomplete="current-password"></label>
+      <p id="login-message" class="login-message" role="status" aria-live="polite"></p>
+      <div class="login-actions"><button class="button button-outline" id="cancel-login" type="button">Cancel</button><button class="button button-primary" id="login-submit" type="submit">Sign in</button></div>
+    </form>
+  </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 </body>
 </html>

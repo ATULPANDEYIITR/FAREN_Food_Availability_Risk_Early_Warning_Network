@@ -39,3 +39,52 @@
   .filter-control input { width: 100%; min-width: 0; }
   .pagination-actions { justify-content: flex-start; }
 }
+
+
+/* Authentication and account-administration experience */
+[hidden] { display: none !important; }
+.user-identity { color: #b9c7d2; font-size: 10px; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.auth-required .page-shell > :not(#auth-gate) { display: none !important; }
+.auth-gate {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  max-width: 620px;
+  margin: 100px auto;
+  padding: 36px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: var(--shadow);
+}
+.auth-gate h1 { margin: 0; color: var(--navy); font-size: clamp(28px, 5vw, 42px); }
+.auth-gate p { max-width: 470px; margin: 0 0 8px; color: var(--muted); }
+.login-dialog { width: min(440px, calc(100% - 28px)); padding: 0; border: 0; border-radius: 16px; box-shadow: 0 24px 80px rgba(10,25,40,.28); }
+.login-dialog::backdrop { background: rgba(7,21,34,.68); backdrop-filter: blur(3px); }
+.login-card { display: grid; gap: 12px; padding: 30px; }
+.login-card .brand-mark { margin-bottom: 4px; }
+.login-card h2 { margin: 0; color: var(--navy); font-size: 24px; }
+.login-card p { margin: 0; color: var(--muted); font-size: 12px; }
+.login-card .field { display: grid; gap: 6px; }
+.login-card .field input { height: 42px; width: 100%; padding: 0 11px; border: 1px solid var(--line); border-radius: 8px; }
+.login-message { min-height: 18px; color: #b34f36 !important; }
+.login-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+.administration-panel { margin: 20px 0; padding: 24px; }
+.admin-grid { display: grid; grid-template-columns: minmax(250px, .75fr) minmax(320px, 1.25fr); gap: 24px; margin-top: 20px; }
+.user-form, .admin-users { display: grid; align-content: start; gap: 12px; }
+.user-form h3, .admin-users h3, .admin-audit h3 { margin: 0; color: var(--navy); font-size: 14px; }
+.user-form .field input, .user-form .field select { min-height: 38px; width: 100%; padding: 0 10px; border: 1px solid var(--line); border-radius: 7px; background: #fff; }
+.user-list { display: grid; gap: 8px; }
+.user-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: #fbfcfd; }
+.user-details { display: grid; gap: 3px; min-width: 0; }
+.user-name { color: var(--ink); font-size: 11px; overflow-wrap: anywhere; }
+.user-meta { color: var(--muted); font-size: 9px; text-transform: capitalize; }
+.admin-audit { margin-top: 24px; }
+.admin-audit .panel-heading { margin-bottom: 12px; }
+.admin-audit table { width: 100%; }
+.admin-audit td, .admin-audit th { padding: 10px 9px; text-align: left; border-bottom: 1px solid var(--line); font-size: 10px; overflow-wrap: anywhere; }
+@media (max-width: 850px) {
+  .user-identity { display: none; }
+  .admin-grid { grid-template-columns: 1fr; }
+  .auth-gate { margin: 55px auto; padding: 24px; }
+}
