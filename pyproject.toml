@@ -16,7 +16,6 @@ test = ["httpx>=0.28,<1.0", "pytest>=9.0,<10.0"]
 [project.scripts]
 faren = "faren.main:run"
 faren-backup = "faren.backup:run"
-faren-backup = "faren.backup:run"
 
 [tool.setuptools.packages.find]
 where = ["src"]
