@@ -64,13 +64,19 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+      - name: Validate Docker Compose configuration
+        run: docker compose config --quiet
       - name: Build container image
         run: docker build --tag faren:ci .
       - name: Run container
         run: |
           set -euo pipefail
           docker run --detach --name faren-ci --publish 127.0.0.1:8000:8000 \
-            --env FAREN_DEMO_DATA=false faren:ci
+            --env FAREN_DEMO_DATA=false \
+            --env FAREN_AUTH_ENABLED=true \
+            --env FAREN_BOOTSTRAP_ADMIN_USERNAME=ci-admin \
+            --env FAREN_BOOTSTRAP_ADMIN_PASSWORD=CI_Unique_Secret_123456789 \
+            --env FAREN_COOKIE_SECURE=false faren:ci
           cleanup() { docker logs faren-ci || true; docker rm --force faren-ci >/dev/null 2>&1 || true; }
           trap cleanup EXIT
           healthy=0
@@ -84,3 +90,72 @@ jobs:
           test "$healthy" -eq 1
           python -c "import json; d=json.load(open('/tmp/faren-health.json')); assert d['status']=='ok' and d['data_mode']=='empty'"
           curl --fail --silent http://127.0.0.1:8000/ | grep -q 'FAREN'
+          python - <<'PY'
+          import http.cookiejar
+          import json
+          import urllib.error
+          import urllib.request
+
+          base = "http://127.0.0.1:8000"
+          try:
+              urllib.request.urlopen(base + "/api/v1/observations", timeout=5)
+              raise AssertionError("Unauthenticated observations request unexpectedly succeeded")
+          except urllib.error.HTTPError as error:
+              assert error.code == 401
+
+          cookies = http.cookiejar.CookieJar()
+          client = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cookies))
+          credentials = json.dumps({
+              "username": "ci-admin",
+              "password": "CI_Unique_Secret_123456789",
+          }).encode()
+          request = urllib.request.Request(
+              base + "/api/v1/auth/login",
+              data=credentials,
+              headers={"Content-Type": "application/json"},
+              method="POST",
+          )
+          with client.open(request, timeout=5) as response:
+              assert response.status == 200
+              assert json.load(response)["user"]["role"] == "admin"
+
+          csrf = next(cookie.value for cookie in cookies if cookie.name == "faren_csrf")
+          with client.open(base + "/api/v1/observations", timeout=5) as response:
+              assert response.status == 200
+
+          payload = json.dumps({
+              "region": "North Zone",
+              "market": "CI Supply Point",
+              "commodity": "Rice",
+              "observed_at": "2026-12-24T08:00:00Z",
+              "stock_days": 12,
+              "price_change_pct": 8.5,
+              "lead_time_days": 9,
+              "supply_coverage_pct": 82,
+              "demand_pressure_pct": 12,
+              "source_name": "CI authenticated smoke test",
+          }).encode()
+          request = urllib.request.Request(
+              base + "/api/v1/observations",
+              data=payload,
+              headers={"Content-Type": "application/json", "X-CSRF-Token": csrf},
+              method="POST",
+          )
+          with client.open(request, timeout=5) as response:
+              assert response.status == 201
+              assert json.load(response)["source_type"] == "operator"
+
+          request = urllib.request.Request(
+              base + "/api/v1/auth/logout",
+              data=b"",
+              headers={"X-CSRF-Token": csrf},
+              method="POST",
+          )
+          with client.open(request, timeout=5) as response:
+              assert response.status == 200
+          try:
+              client.open(base + "/api/v1/observations", timeout=5)
+              raise AssertionError("Revoked session unexpectedly remained valid")
+          except urllib.error.HTTPError as error:
+              assert error.code == 401
+          PY
