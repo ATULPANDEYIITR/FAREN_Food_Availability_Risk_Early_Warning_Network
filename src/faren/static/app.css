@@ -88,3 +88,10 @@
   .admin-grid { grid-template-columns: 1fr; }
   .auth-gate { margin: 55px auto; padding: 24px; }
 }
+
+
+.user-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+@media (max-width: 520px) {
+  .user-row { align-items: flex-start; flex-direction: column; }
+  .user-actions { justify-content: flex-start; }
+}

@@ -41,6 +41,7 @@ function renderAuth() {
   const authenticated = Boolean(auth.authenticated);
   const user = auth.user || {};
   $("#auth-action").hidden = !enabled;
+  $("#password-action").hidden = !(enabled && authenticated);
   $("#auth-action").textContent = authenticated ? "Sign out" : "Sign in";
   $("#user-identity").textContent = authenticated ? (user.username + " · " + user.role) : (enabled ? "Sign-in required" : "Local development");
   $("#auth-gate").hidden = !(enabled && !authenticated);
@@ -81,10 +82,22 @@ async function loadAdministration() {
     details.append(textElement("strong", "user-name", user.username));
     details.append(textElement("span", "user-meta", user.role + " · " + (user.active ? "Active" : "Inactive")));
     row.append(details);
+    const actions = textElement("div", "user-actions", "");
+    const reset = textElement("button", "button button-outline button-small", "Reset password");
+    reset.type = "button";
+    reset.addEventListener("click", () => {
+      state.resetPasswordUserId = user.id;
+      $("#admin-password-description").textContent = "Set a new password for " + user.username + ". All existing sessions for this account will be revoked.";
+      $("#admin-password-form").reset();
+      $("#admin-password-message").textContent = "";
+      $("#admin-password-dialog").showModal();
+      $("#admin-password-form").elements.new_password.focus();
+    });
+    actions.append(reset);
     if (user.active) {
-      const button = textElement("button", "button button-outline button-small", "Deactivate");
-      button.type = "button"; button.dataset.userId = String(user.id);
-      button.addEventListener("click", async () => {
+      const toggle = textElement("button", "button button-outline button-small", "Deactivate");
+      toggle.type = "button";
+      toggle.addEventListener("click", async () => {
         if (!window.confirm("Deactivate " + user.username + "? Their active sessions will be revoked.")) return;
         try {
           await request("/auth/users/" + user.id + "/status", {
@@ -94,8 +107,22 @@ async function loadAdministration() {
           showToast("Account deactivated."); await loadAdministration();
         } catch (error) { showToast(error.message, true); }
       });
-      row.append(button);
+      actions.append(toggle);
+    } else {
+      const toggle = textElement("button", "button button-outline button-small", "Activate");
+      toggle.type = "button";
+      toggle.addEventListener("click", async () => {
+        try {
+          await request("/auth/users/" + user.id + "/status", {
+            method: "PATCH", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ active: true }),
+          });
+          showToast("Account activated."); await loadAdministration();
+        } catch (error) { showToast(error.message, true); }
+      });
+      actions.append(toggle);
     }
+    row.append(actions);
     list.append(row);
   });
   const body = $("#audit-body"); body.replaceChildren();
@@ -365,6 +392,50 @@ function localDateTimeValue(date = new Date()) {
 
 function initialiseForm() { $("#observation-form").elements.observed_at.value = localDateTimeValue(); }
 
+$("#password-action").addEventListener("click", () => {
+  $("#password-form").reset();
+  $("#password-message").textContent = "";
+  $("#password-dialog").showModal();
+  $("#password-form").elements.current_password.focus();
+});
+$("#cancel-password").addEventListener("click", () => $("#password-dialog").close());
+$("#password-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget; if (!form.reportValidity()) return;
+  const formData = new FormData(form);
+  const button = $("#password-submit"); button.disabled = true;
+  $("#password-message").textContent = "Updating password…";
+  try {
+    const result = await request("/auth/password", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        current_password: formData.get("current_password"),
+        new_password: formData.get("new_password"),
+      }),
+    });
+    state.auth = { auth_enabled: true, authenticated: false, user: null };
+    renderAuth(); $("#password-dialog").close();
+    showToast(result.password_updated ? "Password updated. Sign in again with your new password." : "Password updated.");
+  } catch (error) { $("#password-message").textContent = error.message; }
+  finally { button.disabled = false; }
+});
+$("#cancel-admin-password").addEventListener("click", () => $("#admin-password-dialog").close());
+$("#admin-password-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget; if (!form.reportValidity()) return;
+  const formData = new FormData(form);
+  const button = $("#admin-password-submit"); button.disabled = true;
+  $("#admin-password-message").textContent = "Resetting password…";
+  try {
+    await request("/auth/users/" + state.resetPasswordUserId + "/password", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ new_password: formData.get("new_password") }),
+    });
+    form.reset(); $("#admin-password-dialog").close();
+    showToast("Password reset. Existing sessions were revoked."); await loadAdministration();
+  } catch (error) { $("#admin-password-message").textContent = error.message; }
+  finally { button.disabled = false; }
+});
 $("#auth-action").addEventListener("click", async () => {
   if (!state.auth?.authenticated) { openLogin(); return; }
   try {

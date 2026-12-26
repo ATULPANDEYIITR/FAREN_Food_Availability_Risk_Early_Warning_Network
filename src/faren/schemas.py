@@ -93,12 +93,30 @@ class UserStatusUpdate(BaseModel):
     active: bool
 
 
+def _validate_new_password(value: str) -> str:
+    if value.strip() != value:
+        raise ValueError("Password cannot begin or end with whitespace")
+    if value.casefold() in {"password12345", "changeme12345", "admin12345678", "123456789012"}:
+        raise ValueError("Choose a unique password")
+    return value
+
+
 class PasswordChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
     current_password: str = Field(min_length=1, max_length=128)
     new_password: str = Field(min_length=12, max_length=128)
 
+    @field_validator("new_password")
+    @classmethod
+    def validate_new_password(cls, value: str) -> str:
+        return _validate_new_password(value)
+
 
 class PasswordReset(BaseModel):
     model_config = ConfigDict(extra="forbid")
     new_password: str = Field(min_length=12, max_length=128)
+
+    @field_validator("new_password")
+    @classmethod
+    def validate_new_password(cls, value: str) -> str:
+        return _validate_new_password(value)

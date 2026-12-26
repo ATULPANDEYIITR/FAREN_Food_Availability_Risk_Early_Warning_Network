@@ -5,6 +5,14 @@ services:
       dockerfile: Dockerfile
     image: faren:local
     restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     ports:
       - "127.0.0.1:${FAREN_PORT:-8000}:8000"
     environment:

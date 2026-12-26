@@ -120,3 +120,12 @@
 - Local Python development remains unauthenticated by default and must stay bound to loopback. Docker Compose enables authentication by default and requires a bootstrap administrator on an empty database.
 - TLS termination, secret injection, host firewalling, off-host backup storage and restore drills remain deployment responsibilities.
 - Approved real data integrations, source verification, model calibration and multi-instance database architecture remain necessary before claiming operational food-security monitoring.
+
+
+### Final application refinement — 2026-12-26
+- Added self-service password changes and administrator password resets; both revoke all sessions for the target account.
+- Added password input validation to password rotation/reset schemas.
+- Made the last-active-administrator check transactional with an SQLite write lock, preventing concurrent requests from removing the final admin.
+- Added user activation controls and password-reset dialogs to the administrator interface.
+- Hardened the Compose container with read-only root filesystem, a restricted capability set, no-new-privileges, init and a bounded temporary filesystem.
+- Updated Docker startup and API documentation for authenticated deployment.

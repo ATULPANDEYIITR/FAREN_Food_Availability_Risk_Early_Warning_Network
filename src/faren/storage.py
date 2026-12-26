@@ -292,8 +292,22 @@ class SQLiteStore:
         return [self._public_user(row) for row in rows if row is not None]
 
     def set_user_active(self, user_id: int, active: bool, now: str) -> dict[str, Any] | None:
+        """Update account status atomically and preserve one active administrator."""
         with self._connect() as connection:
-            connection.execute("UPDATE users SET is_active=?, updated_at=? WHERE id=?", (int(active), now, user_id))
+            connection.execute("BEGIN IMMEDIATE")
+            current = connection.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+            if current is None:
+                return None
+            if not active and bool(current["is_active"]) and str(current["role"]) == "admin":
+                admins = connection.execute(
+                    "SELECT COUNT(*) AS total FROM users WHERE role='admin' AND is_active=1"
+                ).fetchone()
+                if int(admins["total"]) <= 1:
+                    raise ValueError("The last active administrator cannot be deactivated.")
+            connection.execute(
+                "UPDATE users SET is_active=?, updated_at=? WHERE id=?",
+                (int(active), now, user_id),
+            )
             if not active:
                 connection.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
             row = connection.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()

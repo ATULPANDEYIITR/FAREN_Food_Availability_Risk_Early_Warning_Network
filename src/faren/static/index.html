@@ -27,6 +27,7 @@
     <div class="top-actions">
       <span class="system-status"><span class="status-dot"></span><span id="connection-status">Connecting</span></span>
       <span class="user-identity" id="user-identity">Checking account…</span>
+      <button class="button button-quiet button-small" id="password-action" type="button" hidden>Change password</button>
       <button class="button button-quiet button-small" id="auth-action" type="button" hidden>Sign in</button>
       <button class="button button-quiet button-small" id="refresh-button" type="button" title="Refresh dashboard data">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg>
@@ -168,8 +169,31 @@
         <div class="table-wrap"><table><thead><tr><th>TIME (UTC)</th><th>ACTOR</th><th>EVENT</th><th>SUBJECT</th></tr></thead><tbody id="audit-body"><tr><td colspan="4" class="table-empty">Loading audit events…</td></tr></tbody></table></div>
       </div>
     </section>
-    <footer class="footer"><div class="footer-brand"><span class="brand-mark small-mark" aria-hidden="true">F</span><strong>FAREN</strong><span>Food Availability Risk Early-Warning Network</span></div><div class="footer-meta"><span>Version <span id="footer-version">0.2.0</span></span><span>Local-first · Source-aware · Explainable</span><a href="/api/docs">API reference ↗</a></div></footer>
+    <footer class="footer"><div class="footer-brand"><span class="brand-mark small-mark" aria-hidden="true">F</span><strong>FAREN</strong><span>Food Availability Risk Early-Warning Network</span></div><div class="footer-meta"><span>Version <span id="footer-version">0.4.0</span></span><span>Local-first · Source-aware · Explainable</span><a href="/api/docs">API reference ↗</a></div></footer>
   </main>
+  <dialog id="password-dialog" class="login-dialog" aria-labelledby="password-title">
+    <form id="password-form" class="login-card">
+      <span class="brand-mark" aria-hidden="true">F</span>
+      <span class="section-kicker">ACCOUNT SECURITY</span>
+      <h2 id="password-title">Change password</h2>
+      <p>Choose a new unique password. Changing it revokes all active sessions for this account.</p>
+      <label class="field"><span>Current password</span><input name="current_password" type="password" required autocomplete="current-password"></label>
+      <label class="field"><span>New password</span><input name="new_password" type="password" minlength="12" maxlength="128" required autocomplete="new-password"></label>
+      <p id="password-message" class="login-message" role="status" aria-live="polite"></p>
+      <div class="login-actions"><button class="button button-outline" id="cancel-password" type="button">Cancel</button><button class="button button-primary" id="password-submit" type="submit">Update password</button></div>
+    </form>
+  </dialog>
+  <dialog id="admin-password-dialog" class="login-dialog" aria-labelledby="admin-password-title">
+    <form id="admin-password-form" class="login-card">
+      <span class="brand-mark" aria-hidden="true">F</span>
+      <span class="section-kicker">ADMINISTRATOR ACTION</span>
+      <h2 id="admin-password-title">Reset account password</h2>
+      <p id="admin-password-description">Set a new temporary password. All existing sessions for this account will be revoked.</p>
+      <label class="field"><span>New password</span><input name="new_password" type="password" minlength="12" maxlength="128" required autocomplete="new-password"></label>
+      <p id="admin-password-message" class="login-message" role="status" aria-live="polite"></p>
+      <div class="login-actions"><button class="button button-outline" id="cancel-admin-password" type="button">Cancel</button><button class="button button-primary" id="admin-password-submit" type="submit">Reset password</button></div>
+    </form>
+  </dialog>
   <dialog id="login-dialog" class="login-dialog" aria-labelledby="login-title">
     <form id="login-form" class="login-card">
       <span class="brand-mark" aria-hidden="true">F</span>

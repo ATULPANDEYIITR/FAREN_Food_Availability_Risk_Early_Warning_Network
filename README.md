@@ -156,9 +156,11 @@ All application endpoints are under `/api/v1`.
 | `POST` | `/auth/login` | Authenticate and issue an HttpOnly session cookie. |
 | `GET` | `/auth/me` | Return the current authentication state and account role. |
 | `POST` | `/auth/logout` | Revoke the current session. Requires CSRF validation. |
+| `POST` | `/auth/password` | Change the signed-in user password, revoke all their sessions and require sign-in again. |
 | `GET` | `/auth/users` | List workspace accounts. Administrator only. |
 | `POST` | `/auth/users` | Create an admin, operator or viewer account. Administrator only. |
 | `PATCH` | `/auth/users/{user_id}/status` | Activate/deactivate an account and revoke its sessions. Administrator only. |
+| `POST` | `/auth/users/{user_id}/password` | Reset an account password and revoke its sessions. Administrator only. |
 | `GET` | `/auth/audit` | Read the paginated audit trail. Administrator only. |
 | `GET` | `/observations` | Searchable, server-paginated observations with calculated assessments. Optional `region`, `commodity`, `q` (up to 120 characters), `limit` (1–500) and `offset` (0–1,000,000). |
 | `POST` | `/observations` | Validate and store an operator observation. Returns HTTP 201. |
@@ -265,6 +267,14 @@ The test suite covers risk boundaries, component explainability, storage persist
 
 ## Deployment with Docker
 
+Copy `.env.example` to `.env` and replace the bootstrap password with a unique secret of at least 16 characters before the first start:
+
+```bash
+cp .env.example .env
+```
+
+Docker Compose enables authentication by default, turns off synthetic demo data and binds the published port to loopback. For a local HTTP-only test without a TLS reverse proxy, set `FAREN_COOKIE_SECURE=false` in `.env`. For network access, retain `FAREN_COOKIE_SECURE=true` and terminate HTTPS at a trusted reverse proxy.
+
 Build and start the application:
 
 ```bash
@@ -284,7 +294,7 @@ Stop the service without deleting its named data volume:
 docker compose down
 ```
 
-The Compose file uses a persistent named volume for the SQLite database and a container health check. The image runs as a non-root user. For production, set `FAREN_DEMO_DATA=false`, configure TLS at a trusted reverse proxy, restrict network access, back up the volume, monitor logs and implement an access-control policy. The application currently has no user authentication or role-based access control; do not expose it as a public multi-user service without adding those controls.
+The Compose file uses a persistent named volume for the SQLite database, a container health check, loopback-only host port publication, a non-root user and restricted container privileges. For network deployment, keep the service on a private container network behind a trusted TLS reverse proxy, inject the bootstrap password through a secret manager, restrict proxy/network access, keep synthetic demo data disabled and maintain an off-host backup copy. The application remains a single-instance SQLite service.
 
 ## Authentication and roles
 

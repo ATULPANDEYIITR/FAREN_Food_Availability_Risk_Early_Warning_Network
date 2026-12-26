@@ -265,9 +265,10 @@ def create_app(settings: Settings | None = None, store: SQLiteStore | None = Non
         target = repository.get_user(user_id)
         if target is None:
             raise HTTPException(status_code=404, detail="User not found.")
-        if not payload.active and target["active"] and target["role"] == "admin" and repository.count_active_admins() <= 1:
-            raise HTTPException(status_code=409, detail="The last active administrator cannot be deactivated.")
-        updated = repository.set_user_active(user_id, payload.active, _now().isoformat(timespec="seconds"))
+        try:
+            updated = repository.set_user_active(user_id, payload.active, _now().isoformat(timespec="seconds"))
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         if updated is None:
             raise HTTPException(status_code=404, detail="User not found.")
         _audit(user, "user_activated" if payload.active else "user_deactivated", target["username"])

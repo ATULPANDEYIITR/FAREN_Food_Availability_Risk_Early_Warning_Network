@@ -474,3 +474,21 @@ def test_admin_can_reset_another_users_password_and_revoke_sessions(tmp_path):
     client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": csrf})
     assert login(client, "field.operator", "Old_Account_Password_123").status_code == 401
     assert login(client, "field.operator", "Reset_Account_Password_456").status_code == 200
+
+
+def test_password_change_and_reset_reject_common_or_padded_passwords(tmp_path):
+    client = make_auth_client(tmp_path)
+    login(client)
+    csrf = client.cookies.get("faren_csrf")
+    common = client.post(
+        "/api/v1/auth/password",
+        json={"current_password": "Unique_Secret_987654321", "new_password": "password12345"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    padded = client.post(
+        "/api/v1/auth/password",
+        json={"current_password": "Unique_Secret_987654321", "new_password": " A_unique_password_123 "},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert common.status_code == 422
+    assert padded.status_code == 422
