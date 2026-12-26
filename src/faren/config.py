@@ -31,6 +31,7 @@ class Settings:
     bootstrap_admin_password: str | None = None
     cookie_secure: bool = False
     session_hours: int = 8
+    cases_database_url: str | None = None
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -55,6 +56,9 @@ class Settings:
             raise ValueError("FAREN_DB_PATH cannot be blank")
 
         auth_enabled = _as_bool(os.getenv("FAREN_AUTH_ENABLED"), False, "FAREN_AUTH_ENABLED")
+        cases_database_url = os.getenv("FAREN_CASES_DATABASE_URL", "").strip() or None
+        if cases_database_url and not cases_database_url.startswith(("postgresql://", "postgres://")):
+            raise ValueError("FAREN_CASES_DATABASE_URL must be a PostgreSQL connection URL")
         cookie_secure = _as_bool(os.getenv("FAREN_COOKIE_SECURE"), auth_enabled, "FAREN_COOKIE_SECURE")
         username = os.getenv("FAREN_BOOTSTRAP_ADMIN_USERNAME", "").strip() or None
         password = os.getenv("FAREN_BOOTSTRAP_ADMIN_PASSWORD") or None
@@ -85,4 +89,5 @@ class Settings:
             bootstrap_admin_password=password,
             cookie_secure=cookie_secure,
             session_hours=session_hours,
+            cases_database_url=cases_database_url,
         )

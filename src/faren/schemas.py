@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -63,6 +63,7 @@ class ScenarioAssessmentRequest(BaseModel):
 
 
 from typing import Literal
+import re
 from pydantic import field_validator
 
 
@@ -119,3 +120,85 @@ class PasswordReset(BaseModel):
     @classmethod
     def validate_new_password(cls, value: str) -> str:
         return _validate_new_password(value)
+
+
+class InvestigationCaseCreate(BaseModel):
+    """A validated food availability investigation case."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    title: str = Field(min_length=4, max_length=160)
+    description: str = Field(min_length=10, max_length=6000)
+    region: str = Field(min_length=2, max_length=80)
+    market: str = Field(min_length=2, max_length=120)
+    commodity: str = Field(min_length=2, max_length=80)
+    severity: Literal["low", "moderate", "high", "critical"] = "moderate"
+    due_date: date | None = None
+    linked_observation_id: int | None = Field(default=None, ge=1)
+    assigned_to: str | None = Field(default=None, min_length=3, max_length=50)
+
+    @field_validator("title", "description", "region", "market", "commodity")
+    @classmethod
+    def reject_blank_case_values(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("This field cannot be blank")
+        return value
+
+    @field_validator("assigned_to")
+    @classmethod
+    def normalise_assignee(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if not value.strip():
+            return None
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{3,50}", value):
+            raise ValueError("Assignee must be a valid FAREN username")
+        return value
+
+
+class InvestigationCaseUpdate(BaseModel):
+    """Optimistic-lock update for an existing case."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    version: int = Field(ge=1)
+    title: str | None = Field(default=None, min_length=4, max_length=160)
+    description: str | None = Field(default=None, min_length=10, max_length=6000)
+    region: str | None = Field(default=None, min_length=2, max_length=80)
+    market: str | None = Field(default=None, min_length=2, max_length=120)
+    commodity: str | None = Field(default=None, min_length=2, max_length=80)
+    severity: Literal["low", "moderate", "high", "critical"] | None = None
+    status: Literal["open", "investigating", "monitoring", "resolved", "closed"] | None = None
+    due_date: date | None = None
+    linked_observation_id: int | None = Field(default=None, ge=1)
+    assigned_to: str | None = Field(default=None, min_length=3, max_length=50)
+
+    @field_validator("title", "description", "region", "market", "commodity")
+    @classmethod
+    def reject_blank_case_values(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("This field cannot be blank")
+        return value
+
+    @field_validator("assigned_to")
+    @classmethod
+    def normalise_assignee(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if not value.strip():
+            return None
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{3,50}", value):
+            raise ValueError("Assignee must be a valid FAREN username")
+        return value
+
+
+class InvestigationCaseNoteCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    body: str = Field(min_length=1, max_length=4000)
+
+    @field_validator("body")
+    @classmethod
+    def reject_blank_note(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("A case note cannot be blank")
+        return value
