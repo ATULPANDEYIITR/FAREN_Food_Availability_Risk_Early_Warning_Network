@@ -21,7 +21,7 @@ def run() -> None:
     settings = Settings.from_env()
     if not settings.database_path.is_file():
         parser.error("Configured database does not exist: " + str(settings.database_path))
-    destination = args.destination or Path("backups") / (
+    destination = args.destination or settings.database_path.parent / "backups" / (
         "faren-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + ".sqlite3"
     )
     path = SQLiteStore(settings.database_path).backup_to(destination)
