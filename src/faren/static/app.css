@@ -95,3 +95,40 @@
   .user-row { align-items: flex-start; flex-direction: column; }
   .user-actions { justify-content: flex-start; }
 }
+
+/* PostgreSQL investigation case workspace */
+.investigation-panel { margin-top:22px; }
+.case-toolbar { display:flex; align-items:end; gap:12px; flex-wrap:wrap; padding:16px 0; border-bottom:1px solid var(--line); }
+.case-toolbar .filter-control { min-width:160px; }
+.case-search { flex:1; min-width:220px; }
+.case-search input { min-height:38px; width:100%; padding:0 10px; border:1px solid var(--line); border-radius:7px; background:#fff; }
+.case-workspace { display:grid; grid-template-columns:minmax(240px,.85fr) minmax(240px,1fr) minmax(270px,1.1fr); gap:14px; padding-top:16px; align-items:start; }
+.case-form,.case-list-panel,.case-detail { min-width:0; display:grid; gap:12px; align-content:start; }
+.case-form,.case-detail { padding:14px; border:1px solid var(--line); border-radius:10px; background:#fbfcfd; }
+.case-form h3,.case-detail h3 { margin:0; color:var(--navy); font-size:14px; }
+.case-form p { margin:0; color:var(--muted); font-size:10px; line-height:1.6; }
+.case-form-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.case-form .field input,.case-form .field select,.case-form .field textarea,.case-detail .field input,.case-detail .field select,.case-detail .field textarea { width:100%; min-height:36px; padding:8px 10px; border:1px solid var(--line); border-radius:7px; background:#fff; color:var(--ink); font:inherit; font-size:10px; }
+.case-list { display:grid; gap:8px; }
+.case-list-item { width:100%; display:grid; gap:6px; text-align:left; padding:12px; border:1px solid var(--line); border-radius:9px; background:#fff; cursor:pointer; color:var(--ink); }
+.case-list-item:hover,.case-list-item.selected { border-color:#6ba99d; background:#f4faf8; }
+.case-list-head { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; }
+.case-list-title { font-size:11px; line-height:1.45; }
+.case-list-ref,.case-list-sub { color:var(--muted); font-size:9px; line-height:1.5; }
+.case-severity { flex:0 0 auto; padding:4px 7px; border-radius:20px; background:#edf1f4; color:#536575; font-size:8px; font-weight:800; text-transform:uppercase; }
+.case-severity.high,.case-severity.critical { background:#fff0ed; color:#a94d43; }
+.case-severity.moderate { background:#fff7e9; color:#9b6a24; }
+.case-detail-heading { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.case-detail-heading .section-kicker { display:block; margin-bottom:5px; }
+.case-description { margin:0; color:var(--ink); font-size:10px; line-height:1.7; white-space:pre-wrap; overflow-wrap:anywhere; }
+.case-meta { display:grid; gap:5px; padding:10px; border-radius:7px; background:#f1f5f6; color:var(--muted); font-size:9px; }
+.case-update-form,.case-note-form { display:grid; gap:10px; padding-top:10px; border-top:1px solid var(--line); }
+.case-update-form h4,.case-history h4 { margin:0; color:var(--navy); font-size:11px; }
+.case-history { display:grid; gap:9px; padding-top:10px; border-top:1px solid var(--line); }
+.case-event-list { display:grid; gap:8px; }
+.case-event { padding:9px 10px; border-left:2px solid #80b8aa; border-radius:0 7px 7px 0; background:#fff; }
+.case-event-type { color:#287b6d; font-size:8px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; }
+.case-event-body { margin:5px 0; color:var(--ink); font-size:10px; line-height:1.55; overflow-wrap:anywhere; }
+.case-event-meta { color:var(--muted); font-size:8px; }
+@media(max-width:1100px) { .case-workspace { grid-template-columns:1fr 1fr; } .case-detail { grid-column:1/-1; } }
+@media(max-width:650px) { .case-workspace { grid-template-columns:1fr; } .case-detail { grid-column:auto; } .case-form-grid { grid-template-columns:1fr; } }

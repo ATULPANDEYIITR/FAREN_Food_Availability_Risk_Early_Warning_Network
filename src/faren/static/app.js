@@ -1,7 +1,7 @@
 "use strict";
 
 const API = "/api/v1";
-const state = { observations: [], summary: null, trends: [], toastTimer: null, observationOffset: 0, observationTotal: 0, pageSize: 25, searchTimer: null, auth: null };
+const state = { observations: [], summary: null, trends: [], toastTimer: null, observationOffset: 0, observationTotal: 0, pageSize: 25, searchTimer: null, auth: null, cases: [], selectedCaseId: null, casesEnabled: false, caseSearchTimer: null };
 const $ = (selector) => document.querySelector(selector);
 
 function textElement(tag, className, value) {
@@ -55,6 +55,12 @@ function renderAuth() {
   const admin = enabled && authenticated && user.role === "admin";
   $("#administration").hidden = !admin;
   $("#admin-nav").hidden = !admin;
+  $("#cases-nav").hidden = !state.casesEnabled || (enabled && !authenticated);
+  $("#case-form").hidden = !(!enabled || authenticated) || user.role === "viewer";
+  $("#case-update-form").hidden = !(!enabled || authenticated) || user.role === "viewer";
+  $("#case-note-form").hidden = !(!enabled || authenticated) || user.role === "viewer";
+  $("#case-assignment-field").hidden = !admin;
+  $("#case-detail-assignment-field").hidden = !admin;
   $("#add-observation").hidden = authenticated && user.role === "viewer";
 }
 
@@ -160,6 +166,9 @@ function showToast(message, isError = false) {
 }
 
 function updateStatus(health) {
+  state.casesEnabled = Boolean(health.investigation_cases_enabled);
+  $("#investigations").hidden = !state.casesEnabled;
+  $("#cases-nav").hidden = !state.casesEnabled || Boolean(state.auth?.auth_enabled && !state.auth?.authenticated);
   const isDemo = health.data_mode === "synthetic-demo"; const isMixed = health.data_mode === "mixed"; const isEmpty = health.data_mode === "empty";
   $("#connection-status").textContent = "Connected"; $(".status-dot").classList.remove("offline"); $("#workspace-indicator").classList.remove("offline");
   $("#data-mode-label").textContent = isEmpty ? "Empty workspace" : isDemo ? "Synthetic demo workspace" : isMixed ? "Mixed-source workspace" : "Operator data workspace";
@@ -355,6 +364,7 @@ async function refreshDashboard() {
     renderSummary(summary); renderObservations(observations.items, observations.total_count, observations.offset, observations.limit);
     state.trends = trends.items; renderTrends(trends.items, trends.observation_count); renderAnomalies(anomalies); populateScenarioOptions(observations.items);
     await loadAdministration();
+    await loadCases();
     $("#last-updated").textContent = `Updated ${new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(new Date())}`;
   } catch (error) {
     if (error.status === 401 && state.auth?.auth_enabled) {
@@ -364,6 +374,161 @@ async function refreshDashboard() {
       $("#connection-status").textContent = "Unavailable"; $(".status-dot").classList.add("offline"); $("#workspace-indicator").classList.add("offline"); showToast(error.message || "Unable to reach the FAREN API.", true);
     }
   } finally { button.disabled = false; }
+}
+
+
+function renderCases(result) {
+  state.cases = result.items || [];
+  $("#case-count").textContent = result.total_count + (result.total_count === 1 ? " case" : " cases");
+  const root = $("#case-list"); root.replaceChildren();
+  if (!state.cases.length) {
+    root.append(textElement("p", "empty-state", "No investigation cases match this view."));
+    return;
+  }
+  state.cases.forEach((item) => {
+    const button = textElement("button", "case-list-item", "");
+    button.type = "button";
+    button.classList.toggle("selected", item.id === state.selectedCaseId);
+    const head = textElement("div", "case-list-head", "");
+    head.append(textElement("strong", "case-list-title", item.title));
+    head.append(textElement("span", "case-severity " + item.severity, item.severity));
+    button.append(head);
+    button.append(textElement("span", "case-list-ref", item.case_number + " · " + item.status));
+    button.append(textElement("span", "case-list-sub", item.commodity + " · " + item.market + " · " + item.region));
+    button.append(textElement("span", "case-list-sub", "Assigned: " + (item.assigned_to_username || "Unassigned") + " · Updated " + formatDate(item.updated_at)));
+    button.addEventListener("click", () => openCase(item.id));
+    root.append(button);
+  });
+}
+
+async function loadCases() {
+  if (!state.casesEnabled || (state.auth?.auth_enabled && !state.auth?.authenticated)) return;
+  const params = new URLSearchParams();
+  if ($("#case-status-filter").value) params.set("status", $("#case-status-filter").value);
+  const term = $("#case-search").value.trim();
+  if (term) params.set("q", term);
+  params.set("limit", "100");
+  try {
+    const result = await request("/cases?" + params.toString());
+    renderCases(result);
+    if (state.selectedCaseId && state.cases.some((item) => item.id === state.selectedCaseId)) {
+      await openCase(state.selectedCaseId);
+    } else if (state.selectedCaseId) {
+      state.selectedCaseId = null;
+      $("#case-detail").hidden = true;
+    }
+  } catch (error) {
+    $("#case-list").replaceChildren(textElement("p", "form-message-error", error.message));
+  }
+}
+
+async function openCase(caseId) {
+  try {
+    const result = await request("/cases/" + encodeURIComponent(caseId));
+    state.selectedCaseId = caseId;
+    const item = result.case;
+    $("#case-detail").hidden = false;
+    $("#case-detail-reference").textContent = item.case_number;
+    $("#case-detail-title").textContent = item.title;
+    $("#case-detail-description").textContent = item.description;
+    $("#case-detail-severity").textContent = item.severity;
+    $("#case-detail-severity").className = "case-severity " + item.severity;
+    $("#case-detail-meta").replaceChildren(
+      textElement("span", "", item.region + " · " + item.market + " · " + item.commodity),
+      textElement("span", "", "Status: " + item.status),
+      textElement("span", "", "Created by: " + item.created_by_username),
+      textElement("span", "", "Assigned to: " + (item.assigned_to_username || "Unassigned")),
+      textElement("span", "", "Due: " + (item.due_date || "Not set")),
+      textElement("span", "", "Version " + item.version),
+    );
+    $("#case-update-form").elements.version.value = String(item.version);
+    $("#case-update-form").elements.status.value = item.status;
+    $("#case-update-form").elements.severity.value = item.severity;
+    $("#case-update-form").elements.assigned_to.value = item.assigned_to_username || "";
+    const events = $("#case-event-list"); events.replaceChildren();
+    if (!result.events.length) events.append(textElement("p", "empty-state", "No history events recorded."));
+    result.events.forEach((event) => {
+      const row = textElement("div", "case-event", "");
+      row.append(textElement("span", "case-event-type", event.event_type.replaceAll("_", " ")));
+      row.append(textElement("p", "case-event-body", event.body));
+      row.append(textElement("span", "case-event-meta", event.actor_username + " · " + formatDate(event.created_at)));
+      events.append(row);
+    });
+    const cards = $("#case-list").querySelectorAll(".case-list-item");
+    cards.forEach((card) => card.classList.toggle("selected", card.querySelector(".case-list-ref")?.textContent.startsWith(item.case_number)));
+  } catch (error) {
+    showToast(error.message, true);
+  }
+}
+
+async function submitInvestigationCase(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  if (!form.reportValidity()) return;
+  const values = new FormData(form);
+  const payload = {
+    title: values.get("title"), description: values.get("description"),
+    region: values.get("region"), market: values.get("market"),
+    commodity: values.get("commodity"), severity: values.get("severity"),
+  };
+  if (values.get("due_date")) payload.due_date = values.get("due_date");
+  const assignee = String(values.get("assigned_to") || "").trim();
+  if (assignee) payload.assigned_to = assignee;
+  const button = $("#case-create-button"); button.disabled = true;
+  $("#case-form-message").textContent = "Creating case…";
+  try {
+    const created = await request("/cases", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+    });
+    form.reset();
+    $("#case-form-message").textContent = "Case " + created.case_number + " created.";
+    $("#case-form-message").className = "form-message-success";
+    showToast("Investigation case created.");
+    state.selectedCaseId = created.id;
+    await loadCases();
+    await openCase(created.id);
+  } catch (error) {
+    $("#case-form-message").textContent = error.message;
+    $("#case-form-message").className = "form-message-error";
+  } finally { button.disabled = false; }
+}
+
+async function submitCaseUpdate(event) {
+  event.preventDefault();
+  const values = new FormData(event.currentTarget);
+  const payload = {
+    version: Number(values.get("version")),
+    status: values.get("status"),
+    severity: values.get("severity"),
+  };
+  if (state.auth?.user?.role === "admin") {
+    const assigned = String(values.get("assigned_to") || "").trim();
+    payload.assigned_to = assigned || null;
+  }
+  try {
+    await request("/cases/" + encodeURIComponent(state.selectedCaseId), {
+      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+    });
+    showToast("Case updated.");
+    await loadCases();
+    await openCase(state.selectedCaseId);
+  } catch (error) { showToast(error.message, true); }
+}
+
+async function submitCaseNote(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  if (!form.reportValidity() || !state.selectedCaseId) return;
+  const body = String(new FormData(form).get("body") || "").trim();
+  try {
+    await request("/cases/" + encodeURIComponent(state.selectedCaseId) + "/notes", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ body }),
+    });
+    form.reset();
+    showToast("Case note added to the timeline.");
+    await loadCases();
+    await openCase(state.selectedCaseId);
+  } catch (error) { showToast(error.message, true); }
 }
 
 function exportCsv() {
@@ -499,4 +664,11 @@ $("#next-page").addEventListener("click", () => {
 });
 $("#export-button").addEventListener("click", exportCsv);
 $("#observation-form").addEventListener("submit", submitObservation);
-$("#scenario-form").addEventListener("submit", submitScenario); initialiseForm(); initialiseApplication();
+$("#scenario-form").addEventListener("submit", submitScenario);
+$("#case-form").addEventListener("submit", submitInvestigationCase);
+$("#case-update-form").addEventListener("submit", submitCaseUpdate);
+$("#case-note-form").addEventListener("submit", submitCaseNote);
+$("#case-refresh").addEventListener("click", loadCases);
+$("#case-status-filter").addEventListener("change", loadCases);
+$("#case-search").addEventListener("input", () => { window.clearTimeout(state.caseSearchTimer); state.caseSearchTimer = window.setTimeout(loadCases, 250); });
+initialiseForm(); initialiseApplication();

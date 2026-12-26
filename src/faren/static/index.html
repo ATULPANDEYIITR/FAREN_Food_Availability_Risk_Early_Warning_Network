@@ -20,6 +20,7 @@
     <nav class="top-nav" aria-label="Primary navigation">
       <a class="nav-link active" href="#overview">Overview</a>
       <a class="nav-link" href="#observations">Observations</a>
+      <a class="nav-link" href="#investigations" id="cases-nav" hidden>Cases</a>
       <a class="nav-link" href="#analytics">Analytics</a>
       <a class="nav-link" href="#methodology">Methodology</a>
       <a class="nav-link" href="#administration" id="admin-nav" hidden>Administration</a>
@@ -149,6 +150,60 @@
         </div><div class="form-footer"><span id="form-message" role="status" aria-live="polite">All fields are required.</span><button class="button button-primary" type="submit" id="submit-observation"><span>Save observation</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button></div></form>
       </article>
     </section>
+
+    <section id="investigations" class="panel investigation-panel" hidden aria-labelledby="investigations-title">
+      <div class="panel-heading">
+        <div><span class="section-kicker">INVESTIGATION WORKSPACE</span><h2 id="investigations-title">Supply-risk investigation cases</h2><p>Track accountable follow-up, assignments, status changes and operational notes.</p></div>
+        <span class="method-badge">PostgreSQL-backed</span>
+      </div>
+      <div class="case-toolbar">
+        <label class="filter-control"><span>STATUS</span><select id="case-status-filter"><option value="">All statuses</option><option value="open">Open</option><option value="investigating">Investigating</option><option value="monitoring">Monitoring</option><option value="resolved">Resolved</option><option value="closed">Closed</option></select></label>
+        <label class="filter-control case-search"><span>SEARCH CASES</span><input id="case-search" type="search" maxlength="120" placeholder="Case, market, commodity…"></label>
+        <span id="case-count" class="table-count" aria-live="polite">0 cases</span>
+        <button id="case-refresh" class="button button-outline button-small" type="button">Refresh cases</button>
+      </div>
+      <div class="case-workspace">
+        <form id="case-form" class="case-form">
+          <h3>Create investigation</h3>
+          <p>Capture a supply risk that needs an accountable review.</p>
+          <label class="field"><span>Case title</span><input name="title" minlength="4" maxlength="160" required placeholder="e.g. Rice coverage below local threshold"></label>
+          <div class="case-form-grid">
+            <label class="field"><span>Region</span><input name="region" minlength="2" maxlength="80" required></label>
+            <label class="field"><span>Market / site</span><input name="market" minlength="2" maxlength="120" required></label>
+            <label class="field"><span>Commodity</span><input name="commodity" minlength="2" maxlength="80" required></label>
+            <label class="field"><span>Severity</span><select name="severity"><option value="low">Low</option><option value="moderate" selected>Moderate</option><option value="high">High</option><option value="critical">Critical</option></select></label>
+            <label class="field"><span>Due date</span><input name="due_date" type="date"></label>
+            <label class="field" id="case-assignment-field" hidden><span>Assign to active operator/admin</span><input name="assigned_to" minlength="3" maxlength="50" placeholder="username"></label>
+          </div>
+          <label class="field"><span>Situation and evidence summary</span><textarea name="description" minlength="10" maxlength="6000" rows="4" required placeholder="Describe the signal, source context and reason for review."></textarea></label>
+          <p id="case-form-message" class="form-message" role="status" aria-live="polite"></p>
+          <button class="button button-primary" id="case-create-button" type="submit">Create case</button>
+        </form>
+        <div class="case-list-panel">
+          <div id="case-list" class="case-list" aria-live="polite"><p class="empty-state">Loading investigation cases…</p></div>
+        </div>
+        <article id="case-detail" class="case-detail" hidden aria-labelledby="case-detail-title">
+          <div class="case-detail-heading"><div><span id="case-detail-reference" class="section-kicker">CASE DETAIL</span><h3 id="case-detail-title">Select a case</h3></div><span id="case-detail-severity" class="case-severity">—</span></div>
+          <p id="case-detail-description" class="case-description"></p>
+          <div id="case-detail-meta" class="case-meta"></div>
+          <form id="case-update-form" class="case-update-form" hidden>
+            <h4>Update case</h4><input type="hidden" name="version">
+            <div class="case-form-grid">
+              <label class="field"><span>Status</span><select name="status"><option value="open">Open</option><option value="investigating">Investigating</option><option value="monitoring">Monitoring</option><option value="resolved">Resolved</option><option value="closed">Closed</option></select></label>
+              <label class="field"><span>Severity</span><select name="severity"><option value="low">Low</option><option value="moderate">Moderate</option><option value="high">High</option><option value="critical">Critical</option></select></label>
+              <label class="field" id="case-detail-assignment-field" hidden><span>Assignee (blank clears)</span><input name="assigned_to" minlength="3" maxlength="50" placeholder="username"></label>
+            </div>
+            <button class="button button-outline button-small" type="submit">Save changes</button>
+          </form>
+          <form id="case-note-form" class="case-note-form" hidden>
+            <label class="field"><span>Add investigation note</span><textarea name="body" rows="3" maxlength="4000" required placeholder="Record an action, finding or follow-up decision."></textarea></label>
+            <button class="button button-outline button-small" type="submit">Add note</button>
+          </form>
+          <div class="case-history"><h4>Case history</h4><div id="case-event-list" class="case-event-list"><p class="empty-state">Select a case to view its history.</p></div></div>
+        </article>
+      </div>
+    </section>
+
     <section id="administration" class="panel administration-panel" hidden aria-labelledby="administration-title">
       <div class="panel-heading"><div><span class="section-kicker">ACCESS GOVERNANCE</span><h2 id="administration-title">Workspace administration</h2><p>Manage accounts and review security-relevant activity.</p></div><span class="method-badge">Administrator only</span></div>
       <div class="admin-grid">
@@ -169,7 +224,7 @@
         <div class="table-wrap"><table><thead><tr><th>TIME (UTC)</th><th>ACTOR</th><th>EVENT</th><th>SUBJECT</th></tr></thead><tbody id="audit-body"><tr><td colspan="4" class="table-empty">Loading audit events…</td></tr></tbody></table></div>
       </div>
     </section>
-    <footer class="footer"><div class="footer-brand"><span class="brand-mark small-mark" aria-hidden="true">F</span><strong>FAREN</strong><span>Food Availability Risk Early-Warning Network</span></div><div class="footer-meta"><span>Version <span id="footer-version">0.4.0</span></span><span>Local-first · Source-aware · Explainable</span><a href="/api/docs">API reference ↗</a></div></footer>
+    <footer class="footer"><div class="footer-brand"><span class="brand-mark small-mark" aria-hidden="true">F</span><strong>FAREN</strong><span>Food Availability Risk Early-Warning Network</span></div><div class="footer-meta"><span>Version <span id="footer-version">0.5.0</span></span><span>Local-first · Source-aware · Explainable</span><a href="/api/docs">API reference ↗</a></div></footer>
   </main>
   <dialog id="password-dialog" class="login-dialog" aria-labelledby="password-title">
     <form id="password-form" class="login-card">

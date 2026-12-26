@@ -1,5 +1,25 @@
 services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: faren
+      POSTGRES_USER: faren
+      POSTGRES_PASSWORD: ${FAREN_POSTGRES_PASSWORD:?Set FAREN_POSTGRES_PASSWORD in .env}
+    volumes:
+      - faren-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U faren -d faren"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    security_opt:
+      - no-new-privileges:true
+
   faren:
+    depends_on:
+      postgres:
+        condition: service_healthy
     build:
       context: .
       dockerfile: Dockerfile
@@ -19,6 +39,7 @@ services:
       FAREN_HOST: 0.0.0.0
       FAREN_PORT: 8000
       FAREN_DB_PATH: /app/data/faren.sqlite3
+      FAREN_CASES_DATABASE_URL: postgresql://faren:${FAREN_POSTGRES_PASSWORD:?Set FAREN_POSTGRES_PASSWORD in .env}@postgres:5432/faren
       FAREN_DEMO_DATA: ${FAREN_DEMO_DATA:-false}
       FAREN_LOG_LEVEL: ${FAREN_LOG_LEVEL:-info}
       FAREN_AUTH_ENABLED: ${FAREN_AUTH_ENABLED:-true}
@@ -38,3 +59,4 @@ services:
 
 volumes:
   faren-data:
+  faren-postgres-data:
