@@ -185,8 +185,8 @@ class SQLiteStore:
 
     def list(self, *, region: str | None = None, commodity: str | None = None, q: str | None = None, limit: int = 500, offset: int = 0) -> list[dict[str, Any]]:
         """Return a stable page of observations with optional exact and text filters."""
-        if not 1 <= limit <= 500:
-            raise ValueError("limit must be between 1 and 500")
+        if not 1 <= limit <= 10_000:
+            raise ValueError("limit must be between 1 and 10000")
         if offset < 0:
             raise ValueError("offset cannot be negative")
         where, parameters = self._where_clause(region=region, commodity=commodity, q=q)

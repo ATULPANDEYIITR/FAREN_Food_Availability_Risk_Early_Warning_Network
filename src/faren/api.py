@@ -18,7 +18,7 @@ from .config import Settings
 from .analytics import build_trends, detect_anomalies
 from .domain import assess_risk, assess_scenario
 from .schemas import ObservationCreate, ScenarioAssessmentRequest
-from .security import RequestBodyLimitMiddleware
+from .security import RequestBodyLimitMiddleware, SecurityHeadersMiddleware
 from .storage import SQLiteStore
 
 LOGGER = logging.getLogger("faren")
@@ -58,25 +58,10 @@ def create_app(settings: Settings | None = None, store: SQLiteStore | None = Non
         openapi_url="/api/openapi.json",
     )
     application.add_middleware(RequestBodyLimitMiddleware, max_bytes=config.max_request_bytes)
+    application.add_middleware(SecurityHeadersMiddleware)
     application.state.store = repository
     application.state.settings = config
     application.mount("/assets", StaticFiles(directory=STATIC_DIR), name="assets")
-
-    @application.middleware("http")
-    async def apply_security_headers(request: Request, call_next):
-        response = await call_next(request)
-        response.headers.setdefault("X-Content-Type-Options", "nosniff")
-        response.headers.setdefault("X-Frame-Options", "DENY")
-        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
-        response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-        response.headers.setdefault(
-            "Content-Security-Policy",
-            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
-            "connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
-        )
-        if request.url.path.startswith("/api/"):
-            response.headers.setdefault("Cache-Control", "no-store")
-        return response
 
     @application.exception_handler(RequestValidationError)
     async def validation_error_handler(request: Request, exc: RequestValidationError):

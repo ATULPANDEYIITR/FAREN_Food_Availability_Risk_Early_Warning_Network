@@ -69,3 +69,14 @@ def test_source_counts_and_distinct_options_are_exact(tmp_path):
     assert options["regions"] == sorted(options["regions"])
     assert "North Zone" in options["regions"]
     assert "Rice" in options["commodities"]
+
+
+def test_internal_analytics_page_size_is_bounded_at_ten_thousand(tmp_path):
+    store = SQLiteStore(tmp_path / "limit.sqlite3")
+    store.initialise()
+    assert store.list(limit=10_000) == []
+    try:
+        store.list(limit=10_001)
+        assert False, "Expected internal page limit validation"
+    except ValueError as exc:
+        assert "10000" in str(exc)
