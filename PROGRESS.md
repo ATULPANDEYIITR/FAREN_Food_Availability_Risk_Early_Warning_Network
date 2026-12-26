@@ -69,3 +69,32 @@
 - Anomaly results identify statistical deviations only. They do not identify a cause or prove a shortage.
 - Scenario results are deterministic sensitivity calculations using the current heuristic weights; they are not forecasts or probabilities.
 - The model thresholds and anomaly materiality limits are transparent initial assumptions and still require calibration against verified local history before operational use.
+
+
+## 2026-12-26 — Scalable observation workspace and production-readiness fixes
+
+### Implemented
+- Added parameterised substring search across region, market, commodity and source name.
+- Added stable server-side limit/offset pagination, exact total counts and `has_more` metadata while preserving the existing observation response keys.
+- Added dashboard search with debouncing, 25-record pages, Previous / Next navigation and page-range feedback.
+- Replaced full-row health/options reads with SQL provenance counts and distinct filter queries.
+- Added a composite index for region/commodity/time-ordered observation retrieval.
+- Added explicit analysis-window metadata for summary, trend and anomaly calculations capped at 10,000 rows.
+- Sanitised validation error payloads so submitted values and validation context are not echoed to clients.
+- Replaced buffered security-header middleware with a pure ASGI middleware and allowlisted HTML, JavaScript and CSS responses to keep dashboard responses complete under the current ASGI stack.
+- Avoided duplicate risk calculations in historical trend aggregation.
+- Updated README API contracts, changelog and package version to 0.3.0.
+
+### Verification
+- GitHub Actions run [#27](https://github.com/ATULPANDEYIITR/FAREN_Food_Availability_Risk_Early_Warning_Network/actions/runs/51909036080) completed successfully.
+- Python 3.11, 3.12 and 3.13 each reported 47 passed tests.
+- Python compilation, JavaScript syntax validation and package consistency checks passed across the matrix.
+- Dependency vulnerability audit passed.
+- Docker image build and container smoke test passed, including the health endpoint and dashboard root page.
+- Local clone-based execution was unavailable because DNS resolution for github.com failed from the execution environment; automated validation was performed by GitHub Actions.
+
+### Engineering boundaries and remaining work
+- No performance benchmark was run; improvements are based on reduced record materialisation and SQL aggregation, not a claimed measured speedup.
+- Summary, trend and anomaly analytics intentionally inspect at most 10,000 matching observations per request and expose truncation metadata when that cap is reached.
+- User authentication, role-based access, production data-provider integrations, independent source verification, model calibration and operational alert delivery remain out of scope until the required identity and data-provider decisions are available.
+- The development branch and PR #3 remain separate from `main`; the pull request has not been merged.
