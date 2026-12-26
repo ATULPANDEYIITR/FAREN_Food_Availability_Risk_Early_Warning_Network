@@ -437,3 +437,40 @@ def test_dashboard_contains_login_and_administration_controls(tmp_path):
     assert 'id="auth-action"' in page
     assert "X-CSRF-Token" in script
     assert "loadAdministration" in script
+
+
+def test_user_can_change_password_and_old_sessions_are_revoked(tmp_path):
+    client = make_auth_client(tmp_path)
+    login(client)
+    csrf = client.cookies.get("faren_csrf")
+    response = client.post(
+        "/api/v1/auth/password",
+        json={"current_password": "Unique_Secret_987654321", "new_password": "New_Unique_Secret_1234567"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 200
+    assert response.json()["authenticated"] is False
+    assert client.get("/api/v1/observations").status_code == 401
+    assert login(client).status_code == 401
+    assert login(client, password="New_Unique_Secret_1234567").status_code == 200
+
+
+def test_admin_can_reset_another_users_password_and_revoke_sessions(tmp_path):
+    client = make_auth_client(tmp_path)
+    login(client)
+    csrf = client.cookies.get("faren_csrf")
+    created = client.post(
+        "/api/v1/auth/users",
+        json={"username": "field.operator", "password": "Old_Account_Password_123", "role": "operator"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    user_id = created.json()["id"]
+    response = client.post(
+        f"/api/v1/auth/users/{user_id}/password",
+        json={"new_password": "Reset_Account_Password_456"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 200
+    client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": csrf})
+    assert login(client, "field.operator", "Old_Account_Password_123").status_code == 401
+    assert login(client, "field.operator", "Reset_Account_Password_456").status_code == 200

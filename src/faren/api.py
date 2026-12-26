@@ -19,7 +19,7 @@ from . import __version__
 from .config import Settings
 from .analytics import build_trends, detect_anomalies
 from .domain import assess_risk, assess_scenario
-from .schemas import LoginRequest, ObservationCreate, ScenarioAssessmentRequest, UserCreate, UserStatusUpdate
+from .schemas import LoginRequest, ObservationCreate, PasswordChange, PasswordReset, ScenarioAssessmentRequest, UserCreate, UserStatusUpdate
 from .auth import hash_password, new_token, token_digest, verify_password
 from .security import RequestBodyLimitMiddleware, SecurityHeadersMiddleware
 from .storage import SQLiteStore
@@ -208,6 +208,42 @@ def create_app(settings: Settings | None = None, store: SQLiteStore | None = Non
         response.delete_cookie("faren_session", path="/", secure=config.cookie_secure, httponly=True, samesite="strict")
         response.delete_cookie("faren_csrf", path="/", secure=config.cookie_secure, httponly=False, samesite="strict")
         return response
+
+    @application.post("/api/v1/auth/password", tags=["authentication"])
+    async def auth_change_password(
+        payload: PasswordChange,
+        user: dict[str, Any] = Depends(require_user),
+    ) -> JSONResponse:
+        if not config.auth_enabled:
+            raise HTTPException(status_code=404, detail="Authentication is disabled in this environment.")
+        stored = repository.get_user_by_username(user["username"])
+        if stored is None or not verify_password(payload.current_password, str(stored["password_hash"])):
+            raise HTTPException(status_code=401, detail="Current password is incorrect.")
+        if verify_password(payload.new_password, str(stored["password_hash"])):
+            raise HTTPException(status_code=422, detail="New password must differ from the current password.")
+        now_text = _now().isoformat(timespec="seconds")
+        repository.update_user_password(int(user["id"]), hash_password(payload.new_password), now_text)
+        repository.revoke_user_sessions(int(user["id"]))
+        _audit(user, "password_changed", user["username"])
+        response = JSONResponse({"password_updated": True, "authenticated": False})
+        response.delete_cookie("faren_session", path="/", secure=config.cookie_secure, httponly=True, samesite="strict")
+        response.delete_cookie("faren_csrf", path="/", secure=config.cookie_secure, httponly=False, samesite="strict")
+        return response
+
+    @application.post("/api/v1/auth/users/{user_id}/password", tags=["administration"])
+    async def auth_reset_user_password(
+        user_id: int,
+        payload: PasswordReset,
+        user: dict[str, Any] = Depends(require_admin),
+    ) -> dict[str, Any]:
+        target = repository.get_user(user_id)
+        if target is None:
+            raise HTTPException(status_code=404, detail="User not found.")
+        now_text = _now().isoformat(timespec="seconds")
+        repository.update_user_password(user_id, hash_password(payload.new_password), now_text)
+        revoked = repository.revoke_user_sessions(user_id)
+        _audit(user, "password_reset", target["username"])
+        return {"password_reset": True, "revoked_sessions": revoked}
 
     @application.get("/api/v1/auth/users", tags=["administration"])
     async def auth_users(user: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:

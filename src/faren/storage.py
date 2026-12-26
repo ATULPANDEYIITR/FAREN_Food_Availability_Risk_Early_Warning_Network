@@ -405,3 +405,16 @@ class SQLiteStore:
             target_path.unlink(missing_ok=True)
             raise
         return target_path
+
+
+    def update_user_password(self, user_id: int, password_hash: str, now: str) -> None:
+        with self._connect() as connection:
+            connection.execute(
+                "UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?",
+                (password_hash, now, user_id),
+            )
+
+    def revoke_user_sessions(self, user_id: int) -> int:
+        with self._connect() as connection:
+            cursor = connection.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+            return int(cursor.rowcount)
