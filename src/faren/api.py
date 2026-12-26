@@ -29,15 +29,14 @@ def _enrich(row: dict[str, Any]) -> dict[str, Any]:
     return {**row, **assess_risk(row)}
 
 
-def _data_mode(rows: list[dict[str, Any]]) -> str:
-    sources = {row["source_type"] for row in rows}
-    if not sources:
+def _data_mode(source_counts: dict[str, int]) -> str:
+    """Classify the complete dataset from exact database provenance counts."""
+    synthetic, operator = source_counts.get("synthetic", 0), source_counts.get("operator", 0)
+    if not synthetic and not operator:
         return "empty"
-    if sources == {"synthetic"}:
-        return "synthetic-demo"
-    if "synthetic" in sources:
+    if synthetic and operator:
         return "mixed"
-    return "operator-submitted"
+    return "synthetic-demo" if synthetic else "operator-submitted"
 
 
 def create_app(settings: Settings | None = None, store: SQLiteStore | None = None) -> FastAPI:
@@ -81,10 +80,11 @@ def create_app(settings: Settings | None = None, store: SQLiteStore | None = Non
 
     @application.exception_handler(RequestValidationError)
     async def validation_error_handler(request: Request, exc: RequestValidationError):
-        return JSONResponse(
-            status_code=422,
-            content={"detail": "Request validation failed.", "errors": exc.errors()},
-        )
+        safe_errors = [
+            {"loc": list(error.get("loc", ())), "msg": error.get("msg", "Invalid value"), "type": error.get("type", "value_error")}
+            for error in exc.errors()
+        ]
+        return JSONResponse(status_code=422, content={"detail": "Request validation failed.", "errors": safe_errors})
 
     @application.get("/", include_in_schema=False)
     async def dashboard() -> FileResponse:
@@ -92,31 +92,29 @@ def create_app(settings: Settings | None = None, store: SQLiteStore | None = Non
 
     @application.get("/api/v1/health", tags=["system"])
     async def health() -> dict[str, Any]:
-        rows = repository.list(limit=10_000)
+        source_counts = repository.source_counts()
         return {
-            "status": "ok",
-            "service": "FAREN",
-            "version": __version__,
-            "data_mode": _data_mode(rows),
-            "observation_count": repository.count(),
+            "status": "ok", "service": "FAREN", "version": __version__,
+            "data_mode": _data_mode(source_counts),
+            "observation_count": sum(source_counts.values()), "source_counts": source_counts,
         }
 
     @application.get("/api/v1/options", tags=["observations"])
     async def options() -> dict[str, list[str]]:
-        rows = repository.list(limit=10_000)
-        return {
-            "regions": sorted({row["region"] for row in rows}),
-            "commodities": sorted({row["commodity"] for row in rows}),
-        }
+        return repository.options()
 
     @application.get("/api/v1/observations", tags=["observations"])
     async def observations(
         region: str | None = Query(default=None, max_length=80),
         commodity: str | None = Query(default=None, max_length=80),
+        q: str | None = Query(default=None, max_length=120, description="Substring search across region, market, commodity and source"),
         limit: int = Query(default=100, ge=1, le=500),
+        offset: int = Query(default=0, ge=0, le=1_000_000),
     ) -> dict[str, Any]:
-        rows = repository.list(region=region, commodity=commodity, limit=limit)
-        return {"items": [_enrich(row) for row in rows], "count": len(rows)}
+        rows = repository.list(region=region, commodity=commodity, q=q, limit=limit, offset=offset)
+        total_count = repository.count(region=region, commodity=commodity, q=q)
+        return {"items": [_enrich(row) for row in rows], "count": len(rows), "total_count": total_count,
+                "limit": limit, "offset": offset, "has_more": offset + len(rows) < total_count}
 
     @application.post("/api/v1/observations", status_code=201, tags=["observations"])
     async def add_observation(payload: ObservationCreate) -> dict[str, Any]:
@@ -139,9 +137,11 @@ def create_app(settings: Settings | None = None, store: SQLiteStore | None = Non
     async def summary(
         region: str | None = Query(default=None, max_length=80),
         commodity: str | None = Query(default=None, max_length=80),
+        q: str | None = Query(default=None, max_length=120),
     ) -> dict[str, Any]:
-        rows = repository.list(region=region, commodity=commodity, limit=10_000)
+        rows = repository.list(region=region, commodity=commodity, q=q, limit=10_000)
         enriched = [_enrich(row) for row in rows]
+        total_count = repository.count(region=region, commodity=commodity, q=q)
         scores = [row["risk_score"] for row in enriched]
         distribution = {"Low": 0, "Moderate": 0, "High": 0, "Critical": 0}
         by_commodity: dict[str, list[float]] = defaultdict(list)
@@ -156,15 +156,13 @@ def create_app(settings: Settings | None = None, store: SQLiteStore | None = Non
         top_alerts = [row for row in enriched if row["risk_score"] >= 30]
         top_alerts.sort(key=lambda row: row["risk_score"], reverse=True)
         return {
-            "observation_count": len(enriched),
+            "observation_count": total_count, "analyzed_observation_count": len(enriched),
+            "analysis_truncated": total_count > len(enriched), "analysis_limit": 10_000,
             "average_risk": round(sum(scores) / len(scores), 1) if scores else 0,
-            "critical_count": distribution["Critical"],
-            "high_count": distribution["High"],
+            "critical_count": distribution["Critical"], "high_count": distribution["High"],
             "active_alert_count": sum(distribution[level] for level in ("Moderate", "High", "Critical")),
-            "risk_distribution": distribution,
-            "commodity_risk": commodity_risk,
-            "top_alerts": top_alerts[:5],
-            "data_mode": _data_mode(rows),
+            "risk_distribution": distribution, "commodity_risk": commodity_risk,
+            "top_alerts": top_alerts[:5], "data_mode": _data_mode(repository.source_counts()),
         }
 
     @application.get("/api/v1/analytics/trends", tags=["analytics"])
@@ -173,18 +171,24 @@ def create_app(settings: Settings | None = None, store: SQLiteStore | None = Non
         bucket: str = Query(default="day", pattern="^(day|week)$"),
         region: str | None = Query(default=None, max_length=80),
         commodity: str | None = Query(default=None, max_length=80),
+        q: str | None = Query(default=None, max_length=120),
     ) -> dict[str, Any]:
-        rows = repository.list(region=region, commodity=commodity, limit=10_000)
-        return build_trends(rows, days=days, bucket=bucket)
+        rows = repository.list(region=region, commodity=commodity, q=q, limit=10_000)
+        result = build_trends(rows, days=days, bucket=bucket)
+        total_count = repository.count(region=region, commodity=commodity, q=q)
+        return {**result, "total_observation_count": total_count, "analysis_truncated": total_count > len(rows), "analysis_limit": 10_000}
 
     @application.get("/api/v1/analytics/anomalies", tags=["analytics"])
     async def analytics_anomalies(
         region: str | None = Query(default=None, max_length=80),
         commodity: str | None = Query(default=None, max_length=80),
         baseline_window: int = Query(default=12, ge=5, le=30),
+        q: str | None = Query(default=None, max_length=120),
     ) -> dict[str, Any]:
-        rows = repository.list(region=region, commodity=commodity, limit=10_000)
-        return detect_anomalies(rows, baseline_window=baseline_window)
+        rows = repository.list(region=region, commodity=commodity, q=q, limit=10_000)
+        result = detect_anomalies(rows, baseline_window=baseline_window)
+        total_count = repository.count(region=region, commodity=commodity, q=q)
+        return {**result, "total_observation_count": total_count, "analysis_truncated": total_count > len(rows), "analysis_limit": 10_000}
 
     @application.post("/api/v1/scenarios/assess", tags=["scenarios"])
     async def assess_scenario_endpoint(payload: ScenarioAssessmentRequest) -> dict[str, Any]:

@@ -62,11 +62,45 @@ class SQLiteStore:
             connection.execute(
                 "CREATE INDEX IF NOT EXISTS idx_observations_region_commodity ON observations(region, commodity)"
             )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_observations_region_commodity_latest "
+                "ON observations(region, commodity, observed_at DESC, id DESC)"
+            )
 
-    def count(self) -> int:
+    @staticmethod
+    def _where_clause(*, region: str | None = None, commodity: str | None = None, q: str | None = None) -> tuple[str, list[Any]]:
+        clauses: list[str] = []
+        parameters: list[Any] = []
+        if region:
+            clauses.append("region = ?")
+            parameters.append(region)
+        if commodity:
+            clauses.append("commodity = ?")
+            parameters.append(commodity)
+        term = (q or "").strip()
+        if term:
+            clauses.append("(instr(lower(region), lower(?)) > 0 OR instr(lower(market), lower(?)) > 0 OR instr(lower(commodity), lower(?)) > 0 OR instr(lower(source_name), lower(?)) > 0)")
+            parameters.extend([term] * 4)
+        return (" AND ".join(clauses) if clauses else "1 = 1"), parameters
+
+    def count(self, *, region: str | None = None, commodity: str | None = None, q: str | None = None) -> int:
+        where, parameters = self._where_clause(region=region, commodity=commodity, q=q)
         with self._connect() as connection:
-            row = connection.execute("SELECT COUNT(*) AS total FROM observations").fetchone()
+            row = connection.execute(f"SELECT COUNT(*) AS total FROM observations WHERE {where}", parameters).fetchone()
             return int(row["total"])
+
+    def source_counts(self) -> dict[str, int]:
+        """Return exact provenance totals without loading observation records."""
+        with self._connect() as connection:
+            rows = connection.execute("SELECT source_type, COUNT(*) AS total FROM observations GROUP BY source_type").fetchall()
+        return {str(row["source_type"]): int(row["total"]) for row in rows}
+
+    def options(self) -> dict[str, list[str]]:
+        """Return distinct filter values directly from SQLite."""
+        with self._connect() as connection:
+            regions = connection.execute("SELECT DISTINCT region FROM observations ORDER BY region").fetchall()
+            commodities = connection.execute("SELECT DISTINCT commodity FROM observations ORDER BY commodity").fetchall()
+        return {"regions": [str(row["region"]) for row in regions], "commodities": [str(row["commodity"]) for row in commodities]}
 
     def seed_demo_data(self) -> int:
         """Insert clearly labelled synthetic examples only into an empty database."""
@@ -139,26 +173,15 @@ class SQLiteStore:
             raise RuntimeError("The observation was saved but could not be read back")
         return dict(row)
 
-    def list(
-        self,
-        *,
-        region: str | None = None,
-        commodity: str | None = None,
-        limit: int = 500,
-    ) -> list[dict[str, Any]]:
-        clauses = ["1 = 1"]
-        parameters: list[Any] = []
-        if region:
-            clauses.append("region = ?")
-            parameters.append(region)
-        if commodity:
-            clauses.append("commodity = ?")
-            parameters.append(commodity)
-        parameters.append(limit)
-        query = (
-            "SELECT * FROM observations WHERE " + " AND ".join(clauses)
-            + " ORDER BY observed_at DESC, id DESC LIMIT ?"
-        )
+    def list(self, *, region: str | None = None, commodity: str | None = None, q: str | None = None, limit: int = 500, offset: int = 0) -> list[dict[str, Any]]:
+        """Return a stable page of observations with optional exact and text filters."""
+        if not 1 <= limit <= 500:
+            raise ValueError("limit must be between 1 and 500")
+        if offset < 0:
+            raise ValueError("offset cannot be negative")
+        where, parameters = self._where_clause(region=region, commodity=commodity, q=q)
+        parameters.extend([limit, offset])
+        query = "SELECT * FROM observations WHERE " + where + " ORDER BY observed_at DESC, id DESC LIMIT ? OFFSET ?"
         with self._connect() as connection:
             rows = connection.execute(query, parameters).fetchall()
         return [dict(row) for row in rows]

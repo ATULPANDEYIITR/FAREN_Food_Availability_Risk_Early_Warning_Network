@@ -1,7 +1,7 @@
 "use strict";
 
 const API = "/api/v1";
-const state = { observations: [], summary: null, trends: [], toastTimer: null };
+const state = { observations: [], summary: null, trends: [], toastTimer: null, observationOffset: 0, observationTotal: 0, pageSize: 25, searchTimer: null };
 const $ = (selector) => document.querySelector(selector);
 
 function textElement(tag, className, value) {
@@ -173,19 +173,24 @@ async function submitScenario(event) {
   } finally { button.disabled = false; }
 }
 
-function renderObservations(items) {
-  const body = $("#observations-body"); body.replaceChildren(); $("#table-count").textContent = `${items.length} record${items.length === 1 ? "" : "s"}`;
-  $("#table-page-label").textContent = `Showing ${items.length} latest record${items.length === 1 ? "" : "s"}`;
+function renderObservations(items, total, offset, limit) {
+  const body = $("#observations-body"); body.replaceChildren();
+  $("#table-count").textContent = total.toLocaleString() + " matching record" + (total === 1 ? "" : "s");
+  const first = total ? offset + 1 : 0;
+  const last = Math.min(offset + items.length, total);
+  $("#table-page-label").textContent = "Showing " + first.toLocaleString() + "–" + last.toLocaleString() + " of " + total.toLocaleString();
+  $("#previous-page").disabled = offset <= 0;
+  $("#next-page").disabled = offset + items.length >= total;
   if (!items.length) { const tr = document.createElement("tr"); const td = textElement("td", "table-empty", "No observations match the selected filters."); td.colSpan = 7; tr.append(td); body.append(tr); return; }
   items.forEach((item) => {
     const tr = document.createElement("tr"); const commodity = document.createElement("td"); commodity.append(textElement("div", "td-primary", item.commodity));
-    commodity.append(textElement("div", "td-secondary", `${item.market} · ${formatDate(item.observed_at)}`));
-    tr.append(commodity, textElement("td", "", item.region), textElement("td", "", `${Number(item.stock_days).toFixed(1)} days`));
-    tr.append(textElement("td", "", `${Number(item.price_change_pct) > 0 ? "+" : ""}${Number(item.price_change_pct).toFixed(1)}%`));
-    tr.append(textElement("td", "", `${Number(item.supply_coverage_pct).toFixed(1)}%`));
+    commodity.append(textElement("div", "td-secondary", item.market + " · " + formatDate(item.observed_at)));
+    tr.append(commodity, textElement("td", "", item.region), textElement("td", "", Number(item.stock_days).toFixed(1) + " days"));
+    tr.append(textElement("td", "", (Number(item.price_change_pct) > 0 ? "+" : "") + Number(item.price_change_pct).toFixed(1) + "%"));
+    tr.append(textElement("td", "", Number(item.supply_coverage_pct).toFixed(1) + "%"));
     const scoreCell = document.createElement("td"); scoreCell.append(textElement("span", "risk-score-cell", item.risk_score.toFixed(1)), document.createTextNode(" "));
-    scoreCell.append(textElement("span", `risk-pill ${riskClass(item.risk_level)}`, item.risk_level)); tr.append(scoreCell);
-    const sourceCell = document.createElement("td"); sourceCell.append(textElement("span", `source-pill ${item.source_type === "synthetic" ? "synthetic" : "operator"}`, item.source_type === "synthetic" ? "Synthetic demo" : "Operator"));
+    scoreCell.append(textElement("span", "risk-pill " + riskClass(item.risk_level), item.risk_level)); tr.append(scoreCell);
+    const sourceCell = document.createElement("td"); sourceCell.append(textElement("span", "source-pill " + (item.source_type === "synthetic" ? "synthetic" : "operator"), item.source_type === "synthetic" ? "Synthetic demo" : "Operator"));
     tr.append(sourceCell); body.append(tr);
   });
 }
@@ -199,18 +204,26 @@ async function refreshDashboard() {
   const button = $("#refresh-button"); button.disabled = true;
   try {
     const health = await request("/health"); updateStatus(health);
-    const query = new URLSearchParams(); if ($("#region-filter").value) query.set("region", $("#region-filter").value);
-    if ($("#commodity-filter").value) query.set("commodity", $("#commodity-filter").value); const suffix = query.toString() ? `?${query.toString()}` : "";
-    const filterSuffix = query.toString() ? `&${query.toString()}` : "";
+    const query = new URLSearchParams();
+    if ($("#region-filter").value) query.set("region", $("#region-filter").value);
+    if ($("#commodity-filter").value) query.set("commodity", $("#commodity-filter").value);
+    const searchTerm = $("#observation-search").value.trim();
+    if (searchTerm) query.set("q", searchTerm);
+    const suffix = query.toString() ? "?" + query.toString() : "";
+    const filterSuffix = query.toString() ? "&" + query.toString() : "";
+    const observationsQuery = new URLSearchParams(query);
+    observationsQuery.set("limit", String(state.pageSize));
+    observationsQuery.set("offset", String(state.observationOffset));
     const [summary, observations, options, trends, anomalies] = await Promise.all([
-      request(`/summary${suffix}`),
-      request(`/observations?${query.toString()}${query.toString() ? "&" : ""}limit=100`),
+      request("/summary" + suffix),
+      request("/observations?" + observationsQuery.toString()),
       request("/options"),
-      request(`/analytics/trends?days=30&bucket=day${filterSuffix}`),
-      request(`/analytics/anomalies?${query.toString()}`)
+      request("/analytics/trends?days=30&bucket=day" + filterSuffix),
+      request("/analytics/anomalies?" + query.toString())
     ]);
-    state.summary = summary; state.observations = observations.items; populateSelect($("#region-filter"), options.regions, "All regions"); populateSelect($("#commodity-filter"), options.commodities, "All commodities");
-    renderSummary(summary); renderObservations(observations.items);
+    state.summary = summary; state.observations = observations.items; state.observationTotal = observations.total_count;
+    populateSelect($("#region-filter"), options.regions, "All regions"); populateSelect($("#commodity-filter"), options.commodities, "All commodities");
+    renderSummary(summary); renderObservations(observations.items, observations.total_count, observations.offset, observations.limit);
     state.trends = trends.items; renderTrends(trends.items, trends.observation_count); renderAnomalies(anomalies); populateScenarioOptions(observations.items);
     $("#last-updated").textContent = `Updated ${new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(new Date())}`;
   } catch (error) {
@@ -249,7 +262,19 @@ function localDateTimeValue(date = new Date()) {
 }
 
 function initialiseForm() { $("#observation-form").elements.observed_at.value = localDateTimeValue(); }
-$("#refresh-button").addEventListener("click", refreshDashboard); $("#region-filter").addEventListener("change", refreshDashboard);
-$("#commodity-filter").addEventListener("change", refreshDashboard); $("#export-button").addEventListener("click", exportCsv);
+$("#refresh-button").addEventListener("click", refreshDashboard);
+$("#region-filter").addEventListener("change", () => { state.observationOffset = 0; refreshDashboard(); });
+$("#commodity-filter").addEventListener("change", () => { state.observationOffset = 0; refreshDashboard(); });
+$("#observation-search").addEventListener("input", () => {
+  window.clearTimeout(state.searchTimer); state.observationOffset = 0;
+  state.searchTimer = window.setTimeout(refreshDashboard, 250);
+});
+$("#previous-page").addEventListener("click", () => { state.observationOffset = Math.max(0, state.observationOffset - state.pageSize); refreshDashboard(); });
+$("#next-page").addEventListener("click", () => {
+  if (state.observationOffset + state.pageSize < state.observationTotal) {
+    state.observationOffset += state.pageSize; refreshDashboard();
+  }
+});
+$("#export-button").addEventListener("click", exportCsv);
 $("#observation-form").addEventListener("submit", submitObservation);
 $("#scenario-form").addEventListener("submit", submitScenario); initialiseForm(); refreshDashboard();

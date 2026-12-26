@@ -60,6 +60,7 @@
       <div class="filters">
         <label class="filter-control"><span>Region</span><select id="region-filter"><option value="">All regions</option></select></label>
         <label class="filter-control"><span>Commodity</span><select id="commodity-filter"><option value="">All commodities</option></select></label>
+        <label class="filter-control filter-search"><span>Search records</span><input id="observation-search" type="search" maxlength="120" placeholder="Market, commodity, source…" autocomplete="off"></label>
         <span class="updated-at" id="last-updated">Not refreshed yet</span>
       </div>
     </section>
@@ -79,7 +80,14 @@
     <section id="observations" class="panel observations-panel">
       <div class="panel-heading observations-heading"><div><span class="section-kicker">FIELD INTELLIGENCE</span><h2>Latest observations</h2><p>Each record carries its own source attribution and explainable risk score.</p></div><div class="table-actions"><span class="table-count" id="table-count">0 records</span><button id="export-button" class="button button-outline button-small" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 17v4h14v-4"/></svg>Export CSV</button></div></div>
       <div class="table-wrap"><table><thead><tr><th scope="col">COMMODITY / MARKET</th><th scope="col">REGION</th><th scope="col">STOCK COVER</th><th scope="col">PRICE CHANGE</th><th scope="col">SUPPLY COVERAGE</th><th scope="col">RISK SCORE</th><th scope="col">SOURCE</th></tr></thead><tbody id="observations-body"><tr><td colspan="7" class="table-empty">Loading observations…</td></tr></tbody></table></div>
-      <div class="table-footer"><span id="table-provenance">Source attribution is retained with every record.</span><span id="table-page-label">Showing latest records</span></div>
+      <div class="table-footer">
+        <span id="table-provenance">Source attribution is retained with every record.</span>
+        <div class="pagination-actions">
+          <span id="table-page-label">Showing latest records</span>
+          <button class="button button-outline button-small" id="previous-page" type="button" disabled aria-label="Previous observations page">Previous</button>
+          <button class="button button-outline button-small" id="next-page" type="button" disabled aria-label="Next observations page">Next</button>
+        </div>
+      </div>
     </section>
 
 

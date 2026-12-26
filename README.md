@@ -10,7 +10,7 @@ FAREN brings inventory cover, price movement, inbound lead time, supplier covera
 
 - **Risk overview:** observation count, average risk, active watch signals and critical observations.
 - **Commodity exposure:** compare average risk scores by commodity and inspect priority signals.
-- **Observation register:** filter by region and commodity, inspect source attribution and export the current view to CSV.
+- **Observation register:** filter by region and commodity, search across market, commodity and source fields, browse server-paginated results, inspect source attribution and export the current page to CSV.
 - **Observation capture:** record stock cover, recent price movement, lead time, supplier coverage and demand pressure.
 - **Explainable scoring:** every record includes its overall score, component scores, weights and suggested review actions.
 - **Historical analytics:** daily and weekly risk trends use recorded observations only, with explicit UTC buckets and no interpolation of missing dates.
@@ -145,13 +145,17 @@ All application endpoints are under `/api/v1`.
 |---|---|---|
 | `GET` | `/health` | Service status, version, data mode (`empty`, `synthetic-demo`, `mixed` or `operator-submitted`) and record count. |
 | `GET` | `/options` | Available region and commodity filter values. |
-| `GET` | `/observations` | Latest observations with calculated assessments. Optional `region`, `commodity`, `limit` (1–500). |
+| `GET` | `/observations` | Searchable, server-paginated observations with calculated assessments. Optional `region`, `commodity`, `q` (up to 120 characters), `limit` (1–500) and `offset` (0–1,000,000). |
 | `POST` | `/observations` | Validate and store an operator observation. Returns HTTP 201. |
 | `GET` | `/alerts` | Highest-scoring observations at Moderate level or above. Optional `limit` (1–100). |
 | `GET` | `/summary` | Aggregate metrics, score distribution, commodity risk and top alerts. Optional `region`, `commodity`. |
 | `GET` | `/analytics/trends` | Historical daily or weekly observations and average risk. Optional `days` (1–365), `bucket` (`day` or `week`), `region`, `commodity`. |
 | `GET` | `/analytics/anomalies` | Latest adverse deviations from a same-market baseline. Requires at least five prior records. Optional `region`, `commodity`, `baseline_window` (5–30). |
 | `POST` | `/scenarios/assess` | Compare a baseline observation with bounded what-if changes. Does not persist either the scenario or its result. |
+
+The observation response preserves the original `items` and page-local `count` fields and adds `total_count`, `limit`, `offset` and `has_more`. Search is a parameterised substring match across region, market, commodity and source name. The dashboard fetches 25 observations per page; Previous and Next controls request only the required page. The `/health` response includes exact provenance totals under `source_counts`, while `/options` reads distinct filter values directly from SQLite.
+
+Summary, trend and anomaly responses analyse at most the latest 10,000 filtered observations per request to bound memory use. They expose `analysis_truncated`, `analysis_limit` and the total matching record count so callers can detect when an aggregate is based on a capped window.
 
 Interactive API documentation: `/api/docs`. OpenAPI JSON: `/api/openapi.json`.
 
@@ -242,7 +246,7 @@ python -m pytest -q
 python -m pip check
 ```
 
-The test suite covers risk boundaries, component explainability, storage persistence, seed idempotency, API validation, filtering, provenance, response headers and request-size limits.
+The test suite covers risk boundaries, component explainability, storage persistence, seed idempotency, API validation, text search, pagination, exact provenance aggregates, response-header data minimisation and request-size limits.
 
 ## Deployment with Docker
 

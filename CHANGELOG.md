@@ -2,6 +2,22 @@
 
 All notable changes to FAREN are documented here.
 
+## [0.3.0] - 2026-12-26
+
+### Added
+- Server-side observation pagination with stable ordering, total counts and has-more metadata.
+- Parameterised substring search across region, market, commodity and source attribution, exposed in the dashboard.
+- Previous / Next dashboard navigation that retrieves only the selected page.
+- Exact SQL provenance counts and distinct filter options without loading full observation rows.
+- Explicit analysis-window metadata when summary, trend or anomaly requests reach the 10,000-record processing limit.
+- Regression tests for pagination, search, provenance totals and validation-response data minimisation.
+
+### Changed
+- Health and options endpoints now use lightweight database aggregates.
+- Validation errors no longer echo submitted input values or validation context.
+- Historical trend scoring reuses computed assessments rather than calculating each record twice.
+- README API and operational notes updated for paginated search and bounded analytics.
+
 ## [0.2.0] - 2026-12-24
 
 ### Added

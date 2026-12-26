@@ -40,3 +40,32 @@ def test_seed_does_not_mix_demo_rows_into_existing_operator_database(tmp_path):
     store.create(sample_payload().model_dump())
     assert store.seed_demo_data() == 0
     assert store.count() == 1
+
+
+def test_filtered_count_search_and_offset_pagination_are_consistent(tmp_path):
+    store = SQLiteStore(tmp_path / "paged.sqlite3")
+    store.initialise()
+    for index in range(3):
+        payload = sample_payload().model_dump()
+        payload["market"] = f"Aster Hub {index}"
+        payload["source_name"] = "Regional operations desk"
+        store.create(payload)
+
+    first_page = store.list(q="aster", limit=2, offset=0)
+    second_page = store.list(q="aster", limit=2, offset=2)
+    assert len(first_page) == 2
+    assert len(second_page) == 1
+    assert store.count(q="ASTER") == 3
+    assert store.count(region="South Zone") == 0
+    assert first_page[0]["id"] > first_page[1]["id"]
+
+
+def test_source_counts_and_distinct_options_are_exact(tmp_path):
+    store = SQLiteStore(tmp_path / "aggregates.sqlite3")
+    store.initialise()
+    store.seed_demo_data()
+    assert store.source_counts() == {"synthetic": 9}
+    options = store.options()
+    assert options["regions"] == sorted(options["regions"])
+    assert "North Zone" in options["regions"]
+    assert "Rice" in options["commodities"]

@@ -197,3 +197,60 @@ def test_advanced_dashboard_panels_are_present(tmp_path):
     assert "No observations yet. Record the first locally verified supply signal." in script.text
     assert "item.source_type === \"synthetic\"" in script.text
     assert "/analytics/trends" in script.text
+
+
+def test_observation_api_paginates_and_searches_across_fields(tmp_path):
+    client = make_client(tmp_path, demo_data=False)
+    for index in range(3):
+        payload = valid_payload() | {"market": f"Aster Hub {index}"}
+        assert client.post("/api/v1/observations", json=payload).status_code == 201
+
+    first = client.get("/api/v1/observations?q=aster&limit=2&offset=0").json()
+    second = client.get("/api/v1/observations?q=ASTER&limit=2&offset=2").json()
+    assert first["count"] == 2
+    assert first["total_count"] == 3
+    assert first["has_more"] is True
+    assert second["count"] == 1
+    assert second["total_count"] == 3
+    assert second["has_more"] is False
+    assert first["items"][0]["id"] > first["items"][1]["id"]
+
+
+def test_health_provenance_counts_are_exact_and_options_are_distinct(tmp_path):
+    client = make_client(tmp_path)
+    health = client.get("/api/v1/health").json()
+    options = client.get("/api/v1/options").json()
+    assert health["source_counts"] == {"synthetic": 9}
+    assert health["observation_count"] == 9
+    assert options["regions"] == sorted(set(options["regions"]))
+    assert options["commodities"] == sorted(set(options["commodities"]))
+
+
+def test_validation_error_does_not_echo_submitted_values(tmp_path):
+    client = make_client(tmp_path, demo_data=False)
+    response = client.post("/api/v1/observations", json=valid_payload() | {"stock_days": -1})
+    assert response.status_code == 422
+    assert all("input" not in error for error in response.json()["errors"])
+    assert all("ctx" not in error for error in response.json()["errors"])
+
+
+def test_summary_and_trend_filters_accept_search_terms(tmp_path):
+    client = make_client(tmp_path, demo_data=False)
+    client.post("/api/v1/observations", json=valid_payload())
+    summary = client.get("/api/v1/summary?q=aster").json()
+    trends = client.get("/api/v1/analytics/trends?q=aster").json()
+    assert summary["observation_count"] == 1
+    assert summary["analyzed_observation_count"] == 1
+    assert summary["analysis_truncated"] is False
+    assert trends["total_observation_count"] == 1
+    assert trends["analysis_truncated"] is False
+
+
+def test_dashboard_includes_search_and_pagination_controls(tmp_path):
+    client = make_client(tmp_path)
+    page = client.get("/").text
+    script = client.get("/assets/app.js").text
+    assert 'id="observation-search"' in page
+    assert 'id="previous-page"' in page
+    assert 'id="next-page"' in page
+    assert "observations.total_count" in script
