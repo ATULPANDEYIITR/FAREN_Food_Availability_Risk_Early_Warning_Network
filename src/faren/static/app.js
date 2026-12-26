@@ -43,6 +43,12 @@ function renderAuth() {
   $("#auth-action").hidden = !enabled;
   $("#password-action").hidden = !(enabled && authenticated);
   $("#auth-action").textContent = authenticated ? "Sign out" : "Sign in";
+  if (enabled && !authenticated) {
+    $("#connection-status").textContent = "Sign-in required";
+    $(".status-dot").classList.add("offline");
+  } else {
+    $(".status-dot").classList.remove("offline");
+  }
   $("#user-identity").textContent = authenticated ? (user.username + " · " + user.role) : (enabled ? "Sign-in required" : "Local development");
   $("#auth-gate").hidden = !(enabled && !authenticated);
   document.body.classList.toggle("auth-required", enabled && !authenticated);

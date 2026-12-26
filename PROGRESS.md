@@ -129,3 +129,11 @@
 - Added user activation controls and password-reset dialogs to the administrator interface.
 - Hardened the Compose container with read-only root filesystem, a restricted capability set, no-new-privileges, init and a bounded temporary filesystem.
 - Updated Docker startup and API documentation for authenticated deployment.
+
+
+### Release-readiness refinements — 2026-12-26
+- Password-hash verification rejects unsupported cost parameters and performs a dummy scrypt verification for unknown usernames to reduce account-enumeration timing differences.
+- Bootstrap and account password validation now reject common placeholder values and leading/trailing whitespace.
+- The backup CLI default path now sits below the configured database directory, keeping container backups inside the persistent writable volume even when the container root filesystem is read-only.
+- CI now validates the Docker Compose model and exercises the Compose service with authentication, CSRF-protected observation creation and session revocation.
+- Added tests for backup default destination, fail-closed authentication bootstrap, login error consistency, password hash parameter bounds and last-administrator protection.

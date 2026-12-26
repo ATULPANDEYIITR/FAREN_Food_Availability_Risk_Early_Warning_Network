@@ -9,7 +9,8 @@ All notable changes to FAREN are documented here.
 - Admin, operator and viewer API permissions, CSRF protection for authenticated mutations and database-backed login throttling.
 - Login/logout, observation and account lifecycle audit events with administrator-only retrieval.
 - Administrator bootstrap for an empty authenticated database and a last-active-administrator safeguard.
-- Dashboard sign-in, account management and audit review.
+- Dashboard sign-in, account management, user activation/deactivation, password change/reset and audit review.
+- Session-bound CSRF protection, constant-cost verification for unknown usernames, fixed scrypt verification parameters and fail-closed bootstrap configuration.
 - SQLite online backup command with overwrite protection and post-copy integrity verification.
 - Docker Compose authentication defaults and session/cookie/request-size configuration.
 
