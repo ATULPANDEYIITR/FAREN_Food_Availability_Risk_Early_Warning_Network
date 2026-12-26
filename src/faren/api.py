@@ -10,8 +10,7 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import HTMLResponse, JSONResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from . import __version__
 from .config import Settings
@@ -61,7 +60,6 @@ def create_app(settings: Settings | None = None, store: SQLiteStore | None = Non
     application.add_middleware(SecurityHeadersMiddleware)
     application.state.store = repository
     application.state.settings = config
-    application.mount("/assets", StaticFiles(directory=STATIC_DIR), name="assets")
 
     @application.exception_handler(RequestValidationError)
     async def validation_error_handler(request: Request, exc: RequestValidationError):
@@ -75,6 +73,23 @@ def create_app(settings: Settings | None = None, store: SQLiteStore | None = Non
     async def dashboard() -> HTMLResponse:
         page = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
         return HTMLResponse(page, headers={"Cache-Control": "no-cache"})
+
+    @application.get("/assets/{asset_name}", include_in_schema=False)
+    async def dashboard_asset(asset_name: str) -> Response:
+        asset_types = {"app.js": "application/javascript", "app.css": "text/css"}
+        media_type = asset_types.get(asset_name)
+        if media_type is None:
+            raise HTTPException(status_code=404, detail="Asset not found.")
+        try:
+            content = (STATIC_DIR / asset_name).read_bytes()
+        except OSError as exc:
+            LOGGER.exception("Unable to read dashboard asset %s", asset_name)
+            raise HTTPException(status_code=404, detail="Asset not found.") from exc
+        return Response(
+            content=content,
+            media_type=media_type,
+            headers={"Cache-Control": "public, max-age=3600"},
+        )
 
     @application.get("/api/v1/health", tags=["system"])
     async def health() -> dict[str, Any]:

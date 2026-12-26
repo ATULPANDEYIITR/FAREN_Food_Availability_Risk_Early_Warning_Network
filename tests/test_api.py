@@ -263,3 +263,16 @@ def test_summary_provenance_mode_respects_current_search_filter(tmp_path):
     unfiltered = client.get("/api/v1/summary").json()
     assert filtered["data_mode"] == "operator-submitted"
     assert unfiltered["data_mode"] == "mixed"
+
+
+def test_dashboard_asset_allowlist_returns_correct_media_types_and_rejects_unknown_files(tmp_path):
+    client = make_client(tmp_path)
+    script = client.get("/assets/app.js")
+    stylesheet = client.get("/assets/app.css")
+    rejected = client.get("/assets/secret.txt")
+    assert script.status_code == 200
+    assert "javascript" in script.headers["content-type"]
+    assert "function localDateTimeValue(date = new Date())" in script.text
+    assert stylesheet.status_code == 200
+    assert "text/css" in stylesheet.headers["content-type"]
+    assert rejected.status_code == 404
