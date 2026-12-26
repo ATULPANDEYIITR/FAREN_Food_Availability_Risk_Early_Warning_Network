@@ -69,3 +69,81 @@
 - Anomaly results identify statistical deviations only. They do not identify a cause or prove a shortage.
 - Scenario results are deterministic sensitivity calculations using the current heuristic weights; they are not forecasts or probabilities.
 - The model thresholds and anomaly materiality limits are transparent initial assumptions and still require calibration against verified local history before operational use.
+
+
+## 2026-12-26 — Scalable observation workspace and production-readiness fixes
+
+### Implemented
+- Added parameterised substring search across region, market, commodity and source name.
+- Added stable server-side limit/offset pagination, exact total counts and `has_more` metadata while preserving the existing observation response keys.
+- Added dashboard search with debouncing, 25-record pages, Previous / Next navigation and page-range feedback.
+- Replaced full-row health/options reads with SQL provenance counts and distinct filter queries.
+- Added a composite index for region/commodity/time-ordered observation retrieval.
+- Added explicit analysis-window metadata for summary, trend and anomaly calculations capped at 10,000 rows.
+- Sanitised validation error payloads so submitted values and validation context are not echoed to clients.
+- Replaced buffered security-header middleware with a pure ASGI middleware and allowlisted HTML, JavaScript and CSS responses to keep dashboard responses complete under the current ASGI stack.
+- Avoided duplicate risk calculations in historical trend aggregation.
+- Updated README API contracts, changelog and package version to 0.3.0.
+
+### Verification
+- GitHub Actions run [#27](https://github.com/ATULPANDEYIITR/FAREN_Food_Availability_Risk_Early_Warning_Network/actions/runs/51909036080) completed successfully.
+- Python 3.11, 3.12 and 3.13 each reported 47 passed tests.
+- Python compilation, JavaScript syntax validation and package consistency checks passed across the matrix.
+- Dependency vulnerability audit passed.
+- Docker image build and container smoke test passed, including the health endpoint and dashboard root page.
+- Local clone-based execution was unavailable because DNS resolution for github.com failed from the execution environment; automated validation was performed by GitHub Actions.
+
+### Engineering boundaries and remaining work
+- No performance benchmark was run; improvements are based on reduced record materialisation and SQL aggregation, not a claimed measured speedup.
+- Summary, trend and anomaly analytics intentionally inspect at most 10,000 matching observations per request and expose truncation metadata when that cap is reached.
+- User authentication, role-based access, production data-provider integrations, independent source verification, model calibration and operational alert delivery remain out of scope until the required identity and data-provider decisions are available.
+- The development branch and PR #3 remain separate from `main`; the pull request has not been merged.
+
+
+## 2026-12-26 — Authenticated operations and backup/recovery
+
+### Implemented
+- Added scrypt password hashing with unique random salts and constant-time password verification.
+- Added persistent users with administrator, operator and viewer roles; session tokens are random, opaque and stored only as digests.
+- Added HttpOnly SameSite=Strict session cookies, optional Secure cookies, bounded session lifetimes and session revocation on account deactivation.
+- Added session-bound CSRF checks for authenticated state-changing API requests.
+- Added database-backed login throttling (five failed attempts followed by a ten-minute lockout for the username/address pair).
+- Added administrator bootstrap for an empty authenticated database; the initial password is hashed before storage.
+- Protected observation, summary, analytics, options and scenario endpoints behind authentication when enabled. Observation creation requires operator or administrator permissions.
+- Added administrator-only account creation, account activation/deactivation and audit-event retrieval, plus a last-active-administrator safeguard.
+- Added audit events for bootstrap, login success/failure, logout, observation creation and account changes.
+- Added a dashboard sign-in dialog, role-aware observation form visibility and administrator user/audit panels.
+- Added an online SQLite backup command with WAL-aware backup and integrity validation.
+- Updated package version to 0.4.0 and added production environment/deployment guidance.
+
+### Operational boundaries
+- Local Python development remains unauthenticated by default and must stay bound to loopback. Docker Compose enables authentication by default and requires a bootstrap administrator on an empty database.
+- TLS termination, secret injection, host firewalling, off-host backup storage and restore drills remain deployment responsibilities.
+- Approved real data integrations, source verification, model calibration and multi-instance database architecture remain necessary before claiming operational food-security monitoring.
+
+
+### Final application refinement — 2026-12-26
+- Added self-service password changes and administrator password resets; both revoke all sessions for the target account.
+- Added password input validation to password rotation/reset schemas.
+- Made the last-active-administrator check transactional with an SQLite write lock, preventing concurrent requests from removing the final admin.
+- Added user activation controls and password-reset dialogs to the administrator interface.
+- Hardened the Compose container with read-only root filesystem, a restricted capability set, no-new-privileges, init and a bounded temporary filesystem.
+- Updated Docker startup and API documentation for authenticated deployment.
+
+
+### Release-readiness refinements — 2026-12-26
+- Password-hash verification rejects unsupported cost parameters and performs a dummy scrypt verification for unknown usernames to reduce account-enumeration timing differences.
+- Bootstrap and account password validation now reject common placeholder values and leading/trailing whitespace.
+- The backup CLI default path now sits below the configured database directory, keeping container backups inside the persistent writable volume even when the container root filesystem is read-only.
+- CI now validates the Docker Compose model and exercises the Compose service with authentication, CSRF-protected observation creation and session revocation.
+- Added tests for backup default destination, fail-closed authentication bootstrap, login error consistency, password hash parameter bounds and last-administrator protection.
+
+
+### PostgreSQL investigations and named-user access — 2026-12-26
+- Added PostgreSQL 17 persistence for investigation cases and their append-only event timeline; SQLite remains the local observation and named-user authentication store.
+- Added case creation, filtered/paginated list, detail/history, status/severity updates and case notes.
+- Enforced administrator, operator and viewer permissions at the API and case-record level. Operators are limited to cases they created or were assigned; viewers are read-only; assignments must target active admin/operator accounts.
+- Added optimistic concurrency through case version numbers and HTTP 409 responses for stale edits.
+- Added Docker Compose PostgreSQL service, health dependency, durable volume and environment-based connection URL.
+- Added dashboard case management controls and CI PostgreSQL integration/smoke coverage.
+- Application version advanced to 0.5.0. Production deployment still requires operator-provided secrets, TLS/reverse proxy, backup retention and restore drills.

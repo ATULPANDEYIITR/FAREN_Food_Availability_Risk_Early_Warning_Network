@@ -197,3 +197,248 @@ def test_advanced_dashboard_panels_are_present(tmp_path):
     assert "No observations yet. Record the first locally verified supply signal." in script.text
     assert "item.source_type === \"synthetic\"" in script.text
     assert "/analytics/trends" in script.text
+
+
+def test_observation_api_paginates_and_searches_across_fields(tmp_path):
+    client = make_client(tmp_path, demo_data=False)
+    for index in range(3):
+        payload = valid_payload() | {"market": f"Aster Hub {index}"}
+        assert client.post("/api/v1/observations", json=payload).status_code == 201
+
+    first = client.get("/api/v1/observations?q=aster&limit=2&offset=0").json()
+    second = client.get("/api/v1/observations?q=ASTER&limit=2&offset=2").json()
+    assert first["count"] == 2
+    assert first["total_count"] == 3
+    assert first["has_more"] is True
+    assert second["count"] == 1
+    assert second["total_count"] == 3
+    assert second["has_more"] is False
+    assert first["items"][0]["id"] > first["items"][1]["id"]
+
+
+def test_health_provenance_counts_are_exact_and_options_are_distinct(tmp_path):
+    client = make_client(tmp_path)
+    health = client.get("/api/v1/health").json()
+    options = client.get("/api/v1/options").json()
+    assert health["source_counts"] == {"synthetic": 9}
+    assert health["observation_count"] == 9
+    assert options["regions"] == sorted(set(options["regions"]))
+    assert options["commodities"] == sorted(set(options["commodities"]))
+
+
+def test_validation_error_does_not_echo_submitted_values(tmp_path):
+    client = make_client(tmp_path, demo_data=False)
+    response = client.post("/api/v1/observations", json=valid_payload() | {"stock_days": -1})
+    assert response.status_code == 422
+    assert all("input" not in error for error in response.json()["errors"])
+    assert all("ctx" not in error for error in response.json()["errors"])
+
+
+def test_summary_and_trend_filters_accept_search_terms(tmp_path):
+    client = make_client(tmp_path, demo_data=False)
+    client.post("/api/v1/observations", json=valid_payload())
+    summary = client.get("/api/v1/summary?q=aster").json()
+    trends = client.get("/api/v1/analytics/trends?q=aster").json()
+    assert summary["observation_count"] == 1
+    assert summary["analyzed_observation_count"] == 1
+    assert summary["analysis_truncated"] is False
+    assert trends["total_observation_count"] == 1
+    assert trends["analysis_truncated"] is False
+
+
+def test_dashboard_includes_search_and_pagination_controls(tmp_path):
+    client = make_client(tmp_path)
+    page = client.get("/").text
+    script = client.get("/assets/app.js").text
+    assert 'id="observation-search"' in page
+    assert 'id="previous-page"' in page
+    assert 'id="next-page"' in page
+    assert "observations.total_count" in script
+
+
+def test_summary_provenance_mode_respects_current_search_filter(tmp_path):
+    client = make_client(tmp_path, demo_data=True)
+    client.post("/api/v1/observations", json=valid_payload())
+    filtered = client.get("/api/v1/summary?q=Local%20operations%20desk").json()
+    unfiltered = client.get("/api/v1/summary").json()
+    assert filtered["data_mode"] == "operator-submitted"
+    assert unfiltered["data_mode"] == "mixed"
+
+
+def test_dashboard_asset_allowlist_returns_correct_media_types_and_rejects_unknown_files(tmp_path):
+    client = make_client(tmp_path)
+    script = client.get("/assets/app.js")
+    stylesheet = client.get("/assets/app.css")
+    rejected = client.get("/assets/secret.txt")
+    assert script.status_code == 200
+    assert "javascript" in script.headers["content-type"]
+    assert "function localDateTimeValue(date = new Date())" in script.text
+    assert stylesheet.status_code == 200
+    assert "text/css" in stylesheet.headers["content-type"]
+    assert rejected.status_code == 404
+
+
+def make_auth_client(tmp_path):
+    settings = Settings(
+        database_path=tmp_path / "auth.sqlite3", demo_data_enabled=False,
+        auth_enabled=True, bootstrap_admin_username="initial-admin",
+        bootstrap_admin_password="Unique_Secret_987654321", cookie_secure=False, session_hours=8,
+    )
+    return TestClient(create_app(settings=settings))
+
+
+def login(client, username="initial-admin", password="Unique_Secret_987654321"):
+    return client.post("/api/v1/auth/login", json={"username": username, "password": password})
+
+
+def test_authentication_requires_login_and_uses_http_only_session_cookie(tmp_path):
+    client = make_auth_client(tmp_path)
+    assert client.get("/api/v1/auth/me").json()["authenticated"] is False
+    assert client.get("/api/v1/observations").status_code == 401
+    response = login(client)
+    assert response.status_code == 200
+    assert response.json()["user"]["role"] == "admin"
+    assert "httponly" in response.headers["set-cookie"].lower()
+    assert client.get("/api/v1/auth/me").json()["authenticated"] is True
+    assert client.get("/api/v1/observations").status_code == 200
+
+
+def test_csrf_is_required_for_mutations_and_logout_revokes_session(tmp_path):
+    client = make_auth_client(tmp_path)
+    login(client)
+    csrf = client.cookies.get("faren_csrf")
+    assert client.post("/api/v1/observations", json=valid_payload()).status_code == 403
+    created = client.post("/api/v1/observations", json=valid_payload(), headers={"X-CSRF-Token": csrf})
+    assert created.status_code == 201
+    assert client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": csrf}).status_code == 200
+    assert client.get("/api/v1/observations").status_code == 401
+
+
+def test_viewer_can_read_but_cannot_create_observations(tmp_path):
+    client = make_auth_client(tmp_path)
+    login(client)
+    csrf = client.cookies.get("faren_csrf")
+    created = client.post(
+        "/api/v1/auth/users",
+        json={"username": "read.only", "password": "Another_Unique_987654", "role": "viewer"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert created.status_code == 201
+    client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": csrf})
+    assert login(client, "read.only", "Another_Unique_987654").status_code == 200
+    viewer_csrf = client.cookies.get("faren_csrf")
+    assert client.get("/api/v1/summary").status_code == 200
+    assert client.post("/api/v1/observations", json=valid_payload(), headers={"X-CSRF-Token": viewer_csrf}).status_code == 403
+    assert client.get("/api/v1/auth/users").status_code == 403
+
+
+def test_admin_cannot_deactivate_the_last_active_administrator(tmp_path):
+    client = make_auth_client(tmp_path)
+    login(client)
+    csrf = client.cookies.get("faren_csrf")
+    user = client.get("/api/v1/auth/users").json()["items"][0]
+    response = client.patch(
+        f"/api/v1/auth/users/{user['id']}/status", json={"active": False},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 409
+    assert "last active administrator" in response.json()["detail"]
+
+
+def test_login_failures_are_rate_limited(tmp_path):
+    client = make_auth_client(tmp_path)
+    for _ in range(5):
+        response = login(client, password="incorrect-password")
+    assert response.status_code == 429
+    assert login(client, password="Unique_Secret_987654321").status_code == 429
+
+
+def test_dashboard_contains_login_password_and_administration_controls(tmp_path):
+    client = make_client(tmp_path)
+    page = client.get("/").text
+    script = client.get("/assets/app.js").text
+    assert 'id="login-dialog"' in page
+    assert 'id="password-dialog"' in page
+    assert 'id="admin-password-dialog"' in page
+    assert 'id="administration"' in page
+    assert 'id="auth-action"' in page
+    assert "X-CSRF-Token" in script
+    assert 'request("/auth/password"' in script
+    assert '"/auth/users/" + state.resetPasswordUserId + "/password"' in script
+    assert "loadAdministration" in script
+
+
+def test_user_can_change_password_and_old_sessions_are_revoked(tmp_path):
+    client = make_auth_client(tmp_path)
+    login(client)
+    csrf = client.cookies.get("faren_csrf")
+    response = client.post(
+        "/api/v1/auth/password",
+        json={"current_password": "Unique_Secret_987654321", "new_password": "New_Unique_Secret_1234567"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 200
+    assert response.json()["authenticated"] is False
+    assert client.get("/api/v1/observations").status_code == 401
+    assert login(client).status_code == 401
+    assert login(client, password="New_Unique_Secret_1234567").status_code == 200
+
+
+def test_admin_can_reset_another_users_password_and_revoke_sessions(tmp_path):
+    client = make_auth_client(tmp_path)
+    login(client)
+    csrf = client.cookies.get("faren_csrf")
+    created = client.post(
+        "/api/v1/auth/users",
+        json={"username": "field.operator", "password": "Old_Account_Password_123", "role": "operator"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    user_id = created.json()["id"]
+    response = client.post(
+        f"/api/v1/auth/users/{user_id}/password",
+        json={"new_password": "Reset_Account_Password_456"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 200
+    client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": csrf})
+    assert login(client, "field.operator", "Old_Account_Password_123").status_code == 401
+    assert login(client, "field.operator", "Reset_Account_Password_456").status_code == 200
+
+
+def test_password_change_and_reset_reject_common_or_padded_passwords(tmp_path):
+    client = make_auth_client(tmp_path)
+    login(client)
+    csrf = client.cookies.get("faren_csrf")
+    common = client.post(
+        "/api/v1/auth/password",
+        json={"current_password": "Unique_Secret_987654321", "new_password": "password12345"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    padded = client.post(
+        "/api/v1/auth/password",
+        json={"current_password": "Unique_Secret_987654321", "new_password": " A_unique_password_123 "},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert common.status_code == 422
+    assert padded.status_code == 422
+
+
+def test_authentication_enabled_without_bootstrap_account_fails_closed(tmp_path):
+    settings = Settings(
+        database_path=tmp_path / "empty-auth.sqlite3",
+        demo_data_enabled=False,
+        auth_enabled=True,
+        bootstrap_admin_username=None,
+        bootstrap_admin_password=None,
+    )
+    import pytest
+    with pytest.raises(RuntimeError, match="authentication is enabled"):
+        create_app(settings=settings)
+
+
+def test_login_unknown_and_wrong_password_use_same_generic_error(tmp_path):
+    client = make_auth_client(tmp_path)
+    known = login(client, password="incorrect-password")
+    unknown = login(client, username="missing-user", password="incorrect-password")
+    assert known.status_code == unknown.status_code == 401
+    assert known.json()["detail"] == unknown.json()["detail"] == "Invalid username or password."

@@ -56,8 +56,9 @@ def build_trends(
     items = []
     for period in sorted(aggregates):
         records = aggregates[period]
-        scores = [assess_risk(record)["risk_score"] for record in records]
-        levels = [assess_risk(record)["risk_level"] for record in records]
+        assessments = [assess_risk(record) for record in records]
+        scores = [assessment["risk_score"] for assessment in assessments]
+        levels = [assessment["risk_level"] for assessment in assessments]
         items.append({
             "period": period.isoformat(),
             "observation_count": len(records),

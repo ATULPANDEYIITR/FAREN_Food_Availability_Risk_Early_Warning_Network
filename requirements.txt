@@ -1,5 +1,6 @@
 # Runtime and test dependencies. Install with: python -m pip install -r requirements.txt
 fastapi>=0.128,<1.0
 uvicorn>=0.48,<1.0
+psycopg[binary]>=3.2,<4.0
 httpx>=0.28,<1.0
 pytest>=9.0,<10.0
