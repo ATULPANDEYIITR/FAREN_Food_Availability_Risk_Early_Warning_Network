@@ -428,14 +428,18 @@ def test_login_failures_are_rate_limited(tmp_path):
     assert login(client, password="Unique_Secret_987654321").status_code == 429
 
 
-def test_dashboard_contains_login_and_administration_controls(tmp_path):
+def test_dashboard_contains_login_password_and_administration_controls(tmp_path):
     client = make_client(tmp_path)
     page = client.get("/").text
     script = client.get("/assets/app.js").text
     assert 'id="login-dialog"' in page
+    assert 'id="password-dialog"' in page
+    assert 'id="admin-password-dialog"' in page
     assert 'id="administration"' in page
     assert 'id="auth-action"' in page
     assert "X-CSRF-Token" in script
+    assert 'request("/auth/password"' in script
+    assert '"/auth/users/" + state.resetPasswordUserId + "/password"' in script
     assert "loadAdministration" in script
 
 
@@ -492,3 +496,16 @@ def test_password_change_and_reset_reject_common_or_padded_passwords(tmp_path):
     )
     assert common.status_code == 422
     assert padded.status_code == 422
+
+
+def test_authentication_enabled_without_bootstrap_account_fails_closed(tmp_path):
+    settings = Settings(
+        database_path=tmp_path / "empty-auth.sqlite3",
+        demo_data_enabled=False,
+        auth_enabled=True,
+        bootstrap_admin_username=None,
+        bootstrap_admin_password=None,
+    )
+    import pytest
+    with pytest.raises(RuntimeError, match="authentication is enabled"):
+        create_app(settings=settings)

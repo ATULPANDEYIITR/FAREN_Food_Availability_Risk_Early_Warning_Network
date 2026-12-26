@@ -319,6 +319,23 @@ faren-backup --destination backups/faren-before-maintenance.sqlite3
 
 The backup command refuses to overwrite an existing destination and runs SQLite `PRAGMA integrity_check` on the copy. It uses SQLite's online backup API, so committed WAL data is included. Store a second copy outside the host running FAREN and periodically test restoration into a separate environment. A backup is not a recovery plan until restoration has been tested.
 
+The backup utility can be run from a local installation. In Docker Compose, create the backup inside the persistent data volume and copy a second copy off-host:
+
+```bash
+docker compose exec faren faren-backup --destination /app/data/backups/faren-before-maintenance.sqlite3
+docker compose cp faren:/app/data/backups/faren-before-maintenance.sqlite3 ./faren-before-maintenance.sqlite3
+```
+
+To restore a backup from that volume, stop the application first, copy the verified backup over the database file using a one-off container that mounts the same volume, remove stale SQLite WAL/SHM sidecar files, then start FAREN again:
+
+```bash
+docker compose stop faren
+docker compose run --rm --no-deps --entrypoint sh faren -c 'cp /app/data/backups/faren-before-maintenance.sqlite3 /app/data/faren.sqlite3 && rm -f /app/data/faren.sqlite3-wal /app/data/faren.sqlite3-shm'
+docker compose up -d
+```
+
+Always verify the restored health endpoint and application records. Keep backups encrypted and access-controlled because they contain operational observations and authentication records.
+
 ## Security and limitations
 
 - Request bodies above the configured limit (1 MiB by default) are rejected even when a client streams chunks without a Content-Length header.

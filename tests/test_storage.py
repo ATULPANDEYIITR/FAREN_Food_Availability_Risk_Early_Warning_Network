@@ -115,3 +115,13 @@ def test_backup_refuses_to_overwrite_source_or_existing_destination(tmp_path):
     target.write_bytes(b"existing")
     with pytest.raises(FileExistsError):
         store.backup_to(target)
+
+
+def test_last_active_administrator_cannot_be_disabled_in_storage(tmp_path):
+    import pytest
+    store = SQLiteStore(tmp_path / "last-admin.sqlite3")
+    store.initialise()
+    admin = store.create_user("primary-admin", "not-used-in-this-test", "admin", "2026-12-26T10:00:00+00:00")
+    with pytest.raises(ValueError, match="last active administrator"):
+        store.set_user_active(admin["id"], False, "2026-12-26T10:01:00+00:00")
+    assert store.count_active_admins() == 1
