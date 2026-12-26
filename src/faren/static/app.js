@@ -42,7 +42,7 @@ function renderSummary(summary) {
   setMetric("#metric-observations", summary.observation_count.toLocaleString()); setMetric("#metric-average", summary.average_risk.toFixed(1));
   setMetric("#metric-active", summary.active_alert_count.toLocaleString()); setMetric("#metric-critical", summary.critical_count.toLocaleString());
   $("#average-track").value = Math.max(0, Math.min(100, summary.average_risk));
-  $("#average-context").textContent = summary.average_risk >= 50 ? "Elevated pressure" : "Weighted index";
+  $("#average-context").textContent = summary.analysis_truncated ? "Latest " + summary.analyzed_observation_count.toLocaleString() + " analysed" : (summary.average_risk >= 50 ? "Elevated pressure" : "Weighted index");
   $("#active-context").textContent = `${summary.high_count} high · ${summary.critical_count} critical`;
   $("#metric-observation-context").textContent = summary.data_mode === "synthetic-demo" ? "Synthetic examples" : "Selected view";
   $("#alert-count").textContent = String(summary.active_alert_count); renderCommodityChart(summary.commodity_risk); renderPriorityList(summary.top_alerts);

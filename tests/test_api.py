@@ -254,3 +254,12 @@ def test_dashboard_includes_search_and_pagination_controls(tmp_path):
     assert 'id="previous-page"' in page
     assert 'id="next-page"' in page
     assert "observations.total_count" in script
+
+
+def test_summary_provenance_mode_respects_current_search_filter(tmp_path):
+    client = make_client(tmp_path, demo_data=True)
+    client.post("/api/v1/observations", json=valid_payload())
+    filtered = client.get("/api/v1/summary?q=Local%20operations%20desk").json()
+    unfiltered = client.get("/api/v1/summary").json()
+    assert filtered["data_mode"] == "operator-submitted"
+    assert unfiltered["data_mode"] == "mixed"

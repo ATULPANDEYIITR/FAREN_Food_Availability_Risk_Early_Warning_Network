@@ -162,7 +162,7 @@ def create_app(settings: Settings | None = None, store: SQLiteStore | None = Non
             "critical_count": distribution["Critical"], "high_count": distribution["High"],
             "active_alert_count": sum(distribution[level] for level in ("Moderate", "High", "Critical")),
             "risk_distribution": distribution, "commodity_risk": commodity_risk,
-            "top_alerts": top_alerts[:5], "data_mode": _data_mode(repository.source_counts()),
+            "top_alerts": top_alerts[:5], "data_mode": _data_mode(repository.source_counts(region=region, commodity=commodity, q=q)),
         }
 
     @application.get("/api/v1/analytics/trends", tags=["analytics"])

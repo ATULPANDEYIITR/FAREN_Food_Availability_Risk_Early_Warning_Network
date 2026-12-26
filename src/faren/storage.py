@@ -89,10 +89,20 @@ class SQLiteStore:
             row = connection.execute(f"SELECT COUNT(*) AS total FROM observations WHERE {where}", parameters).fetchone()
             return int(row["total"])
 
-    def source_counts(self) -> dict[str, int]:
-        """Return exact provenance totals without loading observation records."""
+    def source_counts(
+        self,
+        *,
+        region: str | None = None,
+        commodity: str | None = None,
+        q: str | None = None,
+    ) -> dict[str, int]:
+        """Return exact provenance totals for the selected records."""
+        where, parameters = self._where_clause(region=region, commodity=commodity, q=q)
         with self._connect() as connection:
-            rows = connection.execute("SELECT source_type, COUNT(*) AS total FROM observations GROUP BY source_type").fetchall()
+            rows = connection.execute(
+                f"SELECT source_type, COUNT(*) AS total FROM observations WHERE {where} GROUP BY source_type",
+                parameters,
+            ).fetchall()
         return {str(row["source_type"]): int(row["total"]) for row in rows}
 
     def options(self) -> dict[str, list[str]]:
