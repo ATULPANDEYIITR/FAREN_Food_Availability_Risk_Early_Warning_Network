@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import logging
 import sqlite3
+from datetime import datetime, timedelta, timezone
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 
@@ -16,7 +19,8 @@ from . import __version__
 from .config import Settings
 from .analytics import build_trends, detect_anomalies
 from .domain import assess_risk, assess_scenario
-from .schemas import ObservationCreate, ScenarioAssessmentRequest
+from .schemas import LoginRequest, ObservationCreate, ScenarioAssessmentRequest, UserCreate, UserStatusUpdate
+from .auth import hash_password, new_token, token_digest, verify_password
 from .security import RequestBodyLimitMiddleware, SecurityHeadersMiddleware
 from .storage import SQLiteStore
 
@@ -42,6 +46,22 @@ def create_app(settings: Settings | None = None, store: SQLiteStore | None = Non
     config = settings or Settings.from_env()
     repository = store or SQLiteStore(config.database_path)
     repository.initialise()
+    now_utc = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    repository.cleanup_expired_sessions(now_utc)
+    if config.auth_enabled and repository.count_users() == 0:
+        if not config.bootstrap_admin_username or not config.bootstrap_admin_password:
+            raise RuntimeError(
+                "FAREN authentication is enabled but no users exist. Set "
+                "FAREN_BOOTSTRAP_ADMIN_USERNAME and FAREN_BOOTSTRAP_ADMIN_PASSWORD for first startup."
+            )
+        bootstrap_password = config.bootstrap_admin_password
+        if len(bootstrap_password) < 16 or any(
+            marker in bootstrap_password.lower()
+            for marker in ("change_me", "replace_with", "example_password")
+        ):
+            raise RuntimeError("The bootstrap administrator password must be a unique secret of at least 16 characters.")
+        admin = repository.create_user(config.bootstrap_admin_username, hash_password(bootstrap_password), "admin", now_utc)
+        repository.add_audit_event(None, "admin_bootstrapped", admin["username"], now_utc)
     if config.demo_data_enabled:
         repository.seed_demo_data()
 
@@ -60,6 +80,51 @@ def create_app(settings: Settings | None = None, store: SQLiteStore | None = Non
     application.add_middleware(SecurityHeadersMiddleware)
     application.state.store = repository
     application.state.settings = config
+
+    def _now() -> datetime:
+        return datetime.now(timezone.utc)
+
+    def _audit(actor: dict[str, Any] | None, action: str, subject: str) -> None:
+        actor_id = actor.get("id") if actor else None
+        repository.add_audit_event(
+            actor_id if isinstance(actor_id, int) and actor_id > 0 else None,
+            action, subject, _now().isoformat(timespec="seconds"),
+        )
+
+    def _session_for(request: Request) -> dict[str, Any] | None:
+        if not config.auth_enabled:
+            return {"user": {"id": 0, "username": "local-development", "role": "admin", "active": True}, "csrf_hash": None}
+        raw_token = request.cookies.get("faren_session")
+        if not raw_token:
+            return None
+        return repository.get_session(token_digest(raw_token), _now().isoformat(timespec="seconds"))
+
+    async def require_user(request: Request) -> dict[str, Any]:
+        session = _session_for(request)
+        if session is None:
+            raise HTTPException(status_code=401, detail="Authentication required.")
+        if config.auth_enabled and request.method not in {"GET", "HEAD", "OPTIONS"}:
+            cookie_token = request.cookies.get("faren_csrf", "")
+            header_token = request.headers.get("x-csrf-token", "")
+            if (
+                not cookie_token or not header_token
+                or not hmac.compare_digest(cookie_token, header_token)
+                or not hmac.compare_digest(token_digest(cookie_token), session["csrf_hash"])
+            ):
+                raise HTTPException(status_code=403, detail="CSRF validation failed.")
+        return session["user"]
+
+    async def require_operator(request: Request) -> dict[str, Any]:
+        user = await require_user(request)
+        if user["role"] not in {"operator", "admin"}:
+            raise HTTPException(status_code=403, detail="Operator permission required.")
+        return user
+
+    async def require_admin(request: Request) -> dict[str, Any]:
+        user = await require_user(request)
+        if user["role"] != "admin":
+            raise HTTPException(status_code=403, detail="Administrator permission required.")
+        return user
 
     @application.exception_handler(RequestValidationError)
     async def validation_error_handler(request: Request, exc: RequestValidationError):
@@ -91,6 +156,95 @@ def create_app(settings: Settings | None = None, store: SQLiteStore | None = Non
             headers={"Cache-Control": "public, max-age=3600"},
         )
 
+    @application.post("/api/v1/auth/login", tags=["authentication"])
+    async def auth_login(payload: LoginRequest, request: Request) -> JSONResponse:
+        if not config.auth_enabled:
+            raise HTTPException(status_code=404, detail="Authentication is disabled in this environment.")
+        address = request.client.host if request.client else "unknown"
+        principal = hashlib.sha256((payload.username.casefold() + "|" + address).encode("utf-8")).hexdigest()
+        now = _now()
+        now_text = now.isoformat(timespec="seconds")
+        if repository.is_login_locked(principal, now_text):
+            raise HTTPException(status_code=429, detail="Too many login attempts. Try again later.")
+        candidate = repository.get_user_by_username(payload.username)
+        valid = bool(candidate and candidate["is_active"] and verify_password(payload.password, str(candidate["password_hash"])))
+        if not valid:
+            locked = repository.record_login_failure(principal, now_text)
+            _audit(None, "login_failed", payload.username)
+            if locked:
+                raise HTTPException(status_code=429, detail="Too many login attempts. Try again later.")
+            raise HTTPException(status_code=401, detail="Invalid username or password.")
+        repository.clear_login_failures(principal)
+        session_token, csrf_token = new_token(), new_token()
+        expires = now + timedelta(hours=config.session_hours)
+        repository.create_session(
+            token_digest(session_token), token_digest(csrf_token), int(candidate["id"]),
+            now_text, expires.isoformat(timespec="seconds"),
+        )
+        repository.update_user_last_login(int(candidate["id"]), now_text)
+        _audit({"id": int(candidate["id"])}, "login_succeeded", str(candidate["username"]))
+        response = JSONResponse({"authenticated": True, "user": {"id": int(candidate["id"]), "username": candidate["username"], "role": candidate["role"]}})
+        options = {"path": "/", "secure": config.cookie_secure, "samesite": "strict", "max_age": config.session_hours * 3600}
+        response.set_cookie("faren_session", session_token, httponly=True, **options)
+        response.set_cookie("faren_csrf", csrf_token, httponly=False, **options)
+        return response
+
+    @application.get("/api/v1/auth/me", tags=["authentication"])
+    async def auth_me(request: Request) -> dict[str, Any]:
+        session = _session_for(request)
+        if session is None:
+            return {"auth_enabled": config.auth_enabled, "authenticated": False, "user": None}
+        user = session["user"]
+        return {"auth_enabled": config.auth_enabled, "authenticated": True,
+                "user": {"id": user["id"], "username": user["username"], "role": user["role"]}}
+
+    @application.post("/api/v1/auth/logout", tags=["authentication"])
+    async def auth_logout(request: Request, user: dict[str, Any] = Depends(require_user)) -> JSONResponse:
+        raw_token = request.cookies.get("faren_session")
+        if config.auth_enabled and raw_token:
+            repository.delete_session(token_digest(raw_token))
+            _audit(user, "logout", user["username"])
+        response = JSONResponse({"authenticated": False})
+        response.delete_cookie("faren_session", path="/", secure=config.cookie_secure, httponly=True, samesite="strict")
+        response.delete_cookie("faren_csrf", path="/", secure=config.cookie_secure, httponly=False, samesite="strict")
+        return response
+
+    @application.get("/api/v1/auth/users", tags=["administration"])
+    async def auth_users(user: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
+        return {"items": repository.list_users(), "count": repository.count_users()}
+
+    @application.post("/api/v1/auth/users", status_code=201, tags=["administration"])
+    async def auth_create_user(payload: UserCreate, user: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
+        try:
+            created = repository.create_user(payload.username, hash_password(payload.password), payload.role, _now().isoformat(timespec="seconds"))
+        except sqlite3.IntegrityError as exc:
+            raise HTTPException(status_code=409, detail="A user with that username already exists.") from exc
+        _audit(user, "user_created", created["username"] + ":" + created["role"])
+        return created
+
+    @application.patch("/api/v1/auth/users/{user_id}/status", tags=["administration"])
+    async def auth_set_user_status(
+        user_id: int, payload: UserStatusUpdate, user: dict[str, Any] = Depends(require_admin)
+    ) -> dict[str, Any]:
+        target = repository.get_user(user_id)
+        if target is None:
+            raise HTTPException(status_code=404, detail="User not found.")
+        if not payload.active and target["active"] and target["role"] == "admin" and repository.count_active_admins() <= 1:
+            raise HTTPException(status_code=409, detail="The last active administrator cannot be deactivated.")
+        updated = repository.set_user_active(user_id, payload.active, _now().isoformat(timespec="seconds"))
+        if updated is None:
+            raise HTTPException(status_code=404, detail="User not found.")
+        _audit(user, "user_activated" if payload.active else "user_deactivated", target["username"])
+        return updated
+
+    @application.get("/api/v1/auth/audit", tags=["administration"])
+    async def auth_audit(
+        limit: int = Query(default=100, ge=1, le=200),
+        offset: int = Query(default=0, ge=0, le=1_000_000),
+        user: dict[str, Any] = Depends(require_admin),
+    ) -> dict[str, Any]:
+        return {"items": repository.list_audit_events(limit=limit, offset=offset), "limit": limit, "offset": offset}
+
     @application.get("/api/v1/health", tags=["system"])
     async def health() -> dict[str, Any]:
         source_counts = repository.source_counts()
@@ -101,7 +255,8 @@ def create_app(settings: Settings | None = None, store: SQLiteStore | None = Non
         }
 
     @application.get("/api/v1/options", tags=["observations"])
-    async def options() -> dict[str, list[str]]:
+    async def options(        user: dict[str, Any] = Depends(require_user),
+    ) -> dict[str, list[str]]:
         return repository.options()
 
     @application.get("/api/v1/observations", tags=["observations"])
@@ -111,6 +266,7 @@ def create_app(settings: Settings | None = None, store: SQLiteStore | None = Non
         q: str | None = Query(default=None, max_length=120, description="Substring search across region, market, commodity and source"),
         limit: int = Query(default=100, ge=1, le=500),
         offset: int = Query(default=0, ge=0, le=1_000_000),
+            user: dict[str, Any] = Depends(require_user),
     ) -> dict[str, Any]:
         rows = repository.list(region=region, commodity=commodity, q=q, limit=limit, offset=offset)
         total_count = repository.count(region=region, commodity=commodity, q=q)
@@ -118,16 +274,19 @@ def create_app(settings: Settings | None = None, store: SQLiteStore | None = Non
                 "limit": limit, "offset": offset, "has_more": offset + len(rows) < total_count}
 
     @application.post("/api/v1/observations", status_code=201, tags=["observations"])
-    async def add_observation(payload: ObservationCreate) -> dict[str, Any]:
+    async def add_observation(payload: ObservationCreate        user: dict[str, Any] = Depends(require_operator),
+    ) -> dict[str, Any]:
         try:
             created = repository.create(payload.model_dump())
         except (OSError, sqlite3.Error) as exc:
             LOGGER.exception("Unable to persist an observation")
             raise HTTPException(status_code=503, detail="Storage is temporarily unavailable.") from exc
+        _audit(user, "observation_created", str(created["commodity"]) + "@" + str(created["market"]))
         return _enrich(created)
 
     @application.get("/api/v1/alerts", tags=["monitoring"])
-    async def alerts(limit: int = Query(default=20, ge=1, le=100)) -> dict[str, Any]:
+    async def alerts(limit: int = Query(default=20, ge=1, le=100)        user: dict[str, Any] = Depends(require_user),
+    ) -> dict[str, Any]:
         rows = repository.list(limit=10_000)
         enriched = [_enrich(row) for row in rows]
         active = [row for row in enriched if row["risk_score"] >= 30]
@@ -139,6 +298,7 @@ def create_app(settings: Settings | None = None, store: SQLiteStore | None = Non
         region: str | None = Query(default=None, max_length=80),
         commodity: str | None = Query(default=None, max_length=80),
         q: str | None = Query(default=None, max_length=120),
+            user: dict[str, Any] = Depends(require_user),
     ) -> dict[str, Any]:
         rows = repository.list(region=region, commodity=commodity, q=q, limit=10_000)
         enriched = [_enrich(row) for row in rows]
@@ -173,6 +333,7 @@ def create_app(settings: Settings | None = None, store: SQLiteStore | None = Non
         region: str | None = Query(default=None, max_length=80),
         commodity: str | None = Query(default=None, max_length=80),
         q: str | None = Query(default=None, max_length=120),
+            user: dict[str, Any] = Depends(require_user),
     ) -> dict[str, Any]:
         rows = repository.list(region=region, commodity=commodity, q=q, limit=10_000)
         result = build_trends(rows, days=days, bucket=bucket)
@@ -185,6 +346,7 @@ def create_app(settings: Settings | None = None, store: SQLiteStore | None = Non
         commodity: str | None = Query(default=None, max_length=80),
         baseline_window: int = Query(default=12, ge=5, le=30),
         q: str | None = Query(default=None, max_length=120),
+            user: dict[str, Any] = Depends(require_user),
     ) -> dict[str, Any]:
         rows = repository.list(region=region, commodity=commodity, q=q, limit=10_000)
         result = detect_anomalies(rows, baseline_window=baseline_window)
@@ -192,7 +354,8 @@ def create_app(settings: Settings | None = None, store: SQLiteStore | None = Non
         return {**result, "total_observation_count": total_count, "analysis_truncated": total_count > len(rows), "analysis_limit": 10_000}
 
     @application.post("/api/v1/scenarios/assess", tags=["scenarios"])
-    async def assess_scenario_endpoint(payload: ScenarioAssessmentRequest) -> dict[str, Any]:
+    async def assess_scenario_endpoint(payload: ScenarioAssessmentRequest        user: dict[str, Any] = Depends(require_user),
+    ) -> dict[str, Any]:
         return assess_scenario(
             payload.baseline.model_dump(),
             payload.adjustments.model_dump(),

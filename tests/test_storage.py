@@ -80,3 +80,38 @@ def test_internal_analytics_page_size_is_bounded_at_ten_thousand(tmp_path):
         assert False, "Expected internal page limit validation"
     except ValueError as exc:
         assert "10000" in str(exc)
+
+
+def test_user_sessions_audit_lockout_and_sqlite_backup(tmp_path):
+    store = SQLiteStore(tmp_path / "source.sqlite3")
+    store.initialise()
+    user = store.create_user("operator.one", "scrypt$opaque", "operator", "2026-12-26T10:00:00+00:00")
+    assert store.count_users() == 1
+    assert store.get_user_by_username("OPERATOR.ONE")["id"] == user["id"]
+    store.create_session("token-hash", "csrf-hash", user["id"], "2026-12-26T10:00:00+00:00", "2026-12-26T18:00:00+00:00")
+    session = store.get_session("token-hash", "2026-12-26T11:00:00+00:00")
+    assert session["user"]["username"] == "operator.one"
+    store.add_audit_event(user["id"], "test_event", "sample", "2026-12-26T10:00:00+00:00")
+    assert store.list_audit_events()[0]["action"] == "test_event"
+    principal = "principal-digest"
+    assert not store.record_login_failure(principal, "2026-12-26T10:00:00+00:00", max_attempts=2)
+    assert store.record_login_failure(principal, "2026-12-26T10:01:00+00:00", max_attempts=2)
+    assert store.is_login_locked(principal, "2026-12-26T10:02:00+00:00")
+    store.set_user_active(user["id"], False, "2026-12-26T10:03:00+00:00")
+    assert store.get_session("token-hash", "2026-12-26T10:03:00+00:00") is None
+    backup_path = store.backup_to(tmp_path / "backups" / "faren.sqlite3")
+    backup = SQLiteStore(backup_path)
+    assert backup.count_users() == 1
+    assert backup.list_audit_events()[0]["action"] == "test_event"
+
+
+def test_backup_refuses_to_overwrite_source_or_existing_destination(tmp_path):
+    import pytest
+    store = SQLiteStore(tmp_path / "source.sqlite3")
+    store.initialise()
+    with pytest.raises(ValueError, match="differ"):
+        store.backup_to(store.database_path)
+    target = tmp_path / "existing.sqlite3"
+    target.write_bytes(b"existing")
+    with pytest.raises(FileExistsError):
+        store.backup_to(target)

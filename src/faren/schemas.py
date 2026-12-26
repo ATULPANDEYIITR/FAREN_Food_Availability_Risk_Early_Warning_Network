@@ -60,3 +60,34 @@ class ScenarioAssessmentRequest(BaseModel):
 
     baseline: ObservationCreate
     adjustments: ScenarioAdjustments = Field(default_factory=ScenarioAdjustments)
+
+
+from typing import Literal
+from pydantic import field_validator
+
+
+class LoginRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    username: str = Field(min_length=3, max_length=50)
+    password: str = Field(min_length=1, max_length=128)
+
+
+class UserCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    username: str = Field(min_length=3, max_length=50, pattern=r"^[A-Za-z0-9_.-]+$")
+    password: str = Field(min_length=12, max_length=128)
+    role: Literal["admin", "operator", "viewer"] = "viewer"
+
+    @field_validator("password")
+    @classmethod
+    def reject_weak_placeholder_passwords(cls, value: str) -> str:
+        if value.strip().lower() in {"password12345", "changeme12345", "admin12345678"}:
+            raise ValueError("Choose a unique password")
+        if value.strip() != value:
+            raise ValueError("Password cannot begin or end with whitespace")
+        return value
+
+
+class UserStatusUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    active: bool

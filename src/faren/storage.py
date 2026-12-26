@@ -66,6 +66,55 @@ class SQLiteStore:
                 "CREATE INDEX IF NOT EXISTS idx_observations_region_commodity_latest "
                 "ON observations(region, commodity, observed_at DESC, id DESC)"
             )
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS users (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                    password_hash TEXT NOT NULL,
+                    role TEXT NOT NULL CHECK(role IN ('admin', 'operator', 'viewer')),
+                    is_active INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0, 1)),
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    last_login_at TEXT
+                )
+                """
+            )
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS sessions (
+                    token_hash TEXT PRIMARY KEY,
+                    csrf_hash TEXT NOT NULL,
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    created_at TEXT NOT NULL,
+                    expires_at TEXT NOT NULL
+                )
+                """
+            )
+            connection.execute("CREATE INDEX IF NOT EXISTS idx_sessions_user_expires ON sessions(user_id, expires_at)")
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS audit_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    actor_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+                    action TEXT NOT NULL,
+                    subject TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            connection.execute("CREATE INDEX IF NOT EXISTS idx_audit_events_created ON audit_events(created_at DESC, id DESC)")
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS auth_login_attempts (
+                    principal_hash TEXT PRIMARY KEY,
+                    window_started_at TEXT NOT NULL,
+                    attempts INTEGER NOT NULL,
+                    locked_until TEXT
+                )
+                """
+            )
+            connection.execute("PRAGMA user_version = 2")
 
     @staticmethod
     def _where_clause(*, region: str | None = None, commodity: str | None = None, q: str | None = None) -> tuple[str, list[Any]]:
@@ -195,3 +244,164 @@ class SQLiteStore:
         with self._connect() as connection:
             rows = connection.execute(query, parameters).fetchall()
         return [dict(row) for row in rows]
+
+
+    @staticmethod
+    def _public_user(row: sqlite3.Row | dict[str, Any] | None) -> dict[str, Any] | None:
+        if row is None:
+            return None
+        return {"id": int(row["id"]), "username": str(row["username"]), "role": str(row["role"]),
+                "active": bool(row["is_active"]), "created_at": str(row["created_at"]),
+                "updated_at": str(row["updated_at"]), "last_login_at": row["last_login_at"]}
+
+    def count_users(self) -> int:
+        with self._connect() as connection:
+            row = connection.execute("SELECT COUNT(*) AS total FROM users").fetchone()
+        return int(row["total"])
+
+    def count_active_admins(self) -> int:
+        with self._connect() as connection:
+            row = connection.execute("SELECT COUNT(*) AS total FROM users WHERE role='admin' AND is_active=1").fetchone()
+        return int(row["total"])
+
+    def create_user(self, username: str, password_hash: str, role: str, now: str) -> dict[str, Any]:
+        with self._connect() as connection:
+            cursor = connection.execute(
+                "INSERT INTO users(username,password_hash,role,is_active,created_at,updated_at) VALUES(?,?,?,1,?,?)",
+                (username, password_hash, role, now, now),
+            )
+            row = connection.execute("SELECT * FROM users WHERE id=?", (cursor.lastrowid,)).fetchone()
+        result = self._public_user(row)
+        if result is None:
+            raise RuntimeError("User was created but could not be read back")
+        return result
+
+    def get_user_by_username(self, username: str) -> dict[str, Any] | None:
+        with self._connect() as connection:
+            row = connection.execute("SELECT * FROM users WHERE username=? COLLATE NOCASE", (username,)).fetchone()
+        return dict(row) if row is not None else None
+
+    def get_user(self, user_id: int) -> dict[str, Any] | None:
+        with self._connect() as connection:
+            row = connection.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+        return self._public_user(row)
+
+    def list_users(self, limit: int = 200) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            rows = connection.execute("SELECT * FROM users ORDER BY username COLLATE NOCASE LIMIT ?", (limit,)).fetchall()
+        return [self._public_user(row) for row in rows if row is not None]
+
+    def set_user_active(self, user_id: int, active: bool, now: str) -> dict[str, Any] | None:
+        with self._connect() as connection:
+            connection.execute("UPDATE users SET is_active=?, updated_at=? WHERE id=?", (int(active), now, user_id))
+            if not active:
+                connection.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
+            row = connection.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+        return self._public_user(row)
+
+    def update_user_last_login(self, user_id: int, now: str) -> None:
+        with self._connect() as connection:
+            connection.execute("UPDATE users SET last_login_at=?, updated_at=? WHERE id=?", (now, now, user_id))
+
+    def create_session(self, token_hash: str, csrf_hash: str, user_id: int, created_at: str, expires_at: str) -> None:
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT INTO sessions(token_hash,csrf_hash,user_id,created_at,expires_at) VALUES(?,?,?,?,?)",
+                (token_hash, csrf_hash, user_id, created_at, expires_at),
+            )
+
+    def get_session(self, token_hash: str, now: str) -> dict[str, Any] | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                """
+                SELECT s.token_hash,s.csrf_hash,s.expires_at,u.id,u.username,u.role,u.is_active,
+                       u.created_at,u.updated_at,u.last_login_at
+                FROM sessions s JOIN users u ON u.id=s.user_id
+                WHERE s.token_hash=? AND s.expires_at>? AND u.is_active=1
+                """, (token_hash, now),
+            ).fetchone()
+        if row is None:
+            return None
+        return {"token_hash": str(row["token_hash"]), "csrf_hash": str(row["csrf_hash"]),
+                "expires_at": str(row["expires_at"]), "user": self._public_user(row)}
+
+    def delete_session(self, token_hash: str) -> None:
+        with self._connect() as connection:
+            connection.execute("DELETE FROM sessions WHERE token_hash=?", (token_hash,))
+
+    def cleanup_expired_sessions(self, now: str) -> int:
+        with self._connect() as connection:
+            cursor = connection.execute("DELETE FROM sessions WHERE expires_at<=?", (now,))
+            return int(cursor.rowcount)
+
+    def add_audit_event(self, actor_user_id: int | None, action: str, subject: str, created_at: str) -> int:
+        with self._connect() as connection:
+            cursor = connection.execute(
+                "INSERT INTO audit_events(actor_user_id,action,subject,created_at) VALUES(?,?,?,?)",
+                (actor_user_id, action, subject[:160], created_at),
+            )
+            return int(cursor.lastrowid)
+
+    def list_audit_events(self, limit: int = 100, offset: int = 0) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT e.id,e.action,e.subject,e.created_at,u.username AS actor_username
+                FROM audit_events e LEFT JOIN users u ON u.id=e.actor_user_id
+                ORDER BY e.created_at DESC,e.id DESC LIMIT ? OFFSET ?
+                """, (limit, offset),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def is_login_locked(self, principal_hash: str, now: str) -> bool:
+        with self._connect() as connection:
+            row = connection.execute("SELECT locked_until FROM auth_login_attempts WHERE principal_hash=?", (principal_hash,)).fetchone()
+        return bool(row and row["locked_until"] and str(row["locked_until"]) > now)
+
+    def record_login_failure(
+        self, principal_hash: str, now: str, max_attempts: int = 5,
+        window_minutes: int = 15, lock_minutes: int = 10,
+    ) -> bool:
+        current = datetime.fromisoformat(now)
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT window_started_at,attempts FROM auth_login_attempts WHERE principal_hash=?",
+                (principal_hash,),
+            ).fetchone()
+            if row is None or current - datetime.fromisoformat(str(row["window_started_at"])) > timedelta(minutes=window_minutes):
+                started, attempts = now, 1
+            else:
+                started, attempts = str(row["window_started_at"]), int(row["attempts"]) + 1
+            locked_until = (current + timedelta(minutes=lock_minutes)).isoformat(timespec="seconds") if attempts >= max_attempts else None
+            connection.execute(
+                """
+                INSERT INTO auth_login_attempts(principal_hash,window_started_at,attempts,locked_until)
+                VALUES(?,?,?,?)
+                ON CONFLICT(principal_hash) DO UPDATE SET
+                  window_started_at=excluded.window_started_at, attempts=excluded.attempts, locked_until=excluded.locked_until
+                """, (principal_hash, started, attempts, locked_until),
+            )
+        return locked_until is not None
+
+    def clear_login_failures(self, principal_hash: str) -> None:
+        with self._connect() as connection:
+            connection.execute("DELETE FROM auth_login_attempts WHERE principal_hash=?", (principal_hash,))
+
+    def backup_to(self, destination: Path | str) -> Path:
+        """Create a consistent online SQLite backup, including committed WAL data."""
+        target_path = Path(destination).expanduser()
+        if target_path.resolve() == self.database_path.resolve():
+            raise ValueError("Backup destination must differ from the live database")
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+        if target_path.exists():
+            raise FileExistsError(f"Backup destination already exists: {target_path}")
+        try:
+            with self._connect() as source, sqlite3.connect(target_path) as target:
+                source.backup(target)
+                integrity = target.execute("PRAGMA integrity_check").fetchone()
+                if integrity is None or integrity[0] != "ok":
+                    raise sqlite3.DatabaseError("SQLite backup integrity check failed")
+        except Exception:
+            target_path.unlink(missing_ok=True)
+            raise
+        return target_path
