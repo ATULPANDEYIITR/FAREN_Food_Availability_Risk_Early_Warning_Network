@@ -255,7 +255,8 @@ def create_app(settings: Settings | None = None, store: SQLiteStore | None = Non
         }
 
     @application.get("/api/v1/options", tags=["observations"])
-    async def options(        user: dict[str, Any] = Depends(require_user),
+    async def options(
+        user: dict[str, Any] = Depends(require_user),
     ) -> dict[str, list[str]]:
         return repository.options()
 
@@ -274,7 +275,9 @@ def create_app(settings: Settings | None = None, store: SQLiteStore | None = Non
                 "limit": limit, "offset": offset, "has_more": offset + len(rows) < total_count}
 
     @application.post("/api/v1/observations", status_code=201, tags=["observations"])
-    async def add_observation(payload: ObservationCreate        user: dict[str, Any] = Depends(require_operator),
+    async def add_observation(
+        payload: ObservationCreate,
+        user: dict[str, Any] = Depends(require_operator),
     ) -> dict[str, Any]:
         try:
             created = repository.create(payload.model_dump())
@@ -285,7 +288,9 @@ def create_app(settings: Settings | None = None, store: SQLiteStore | None = Non
         return _enrich(created)
 
     @application.get("/api/v1/alerts", tags=["monitoring"])
-    async def alerts(limit: int = Query(default=20, ge=1, le=100)        user: dict[str, Any] = Depends(require_user),
+    async def alerts(
+        limit: int = Query(default=20, ge=1, le=100),
+        user: dict[str, Any] = Depends(require_user),
     ) -> dict[str, Any]:
         rows = repository.list(limit=10_000)
         enriched = [_enrich(row) for row in rows]
@@ -354,7 +359,9 @@ def create_app(settings: Settings | None = None, store: SQLiteStore | None = Non
         return {**result, "total_observation_count": total_count, "analysis_truncated": total_count > len(rows), "analysis_limit": 10_000}
 
     @application.post("/api/v1/scenarios/assess", tags=["scenarios"])
-    async def assess_scenario_endpoint(payload: ScenarioAssessmentRequest        user: dict[str, Any] = Depends(require_user),
+    async def assess_scenario_endpoint(
+        payload: ScenarioAssessmentRequest,
+        user: dict[str, Any] = Depends(require_user),
     ) -> dict[str, Any]:
         return assess_scenario(
             payload.baseline.model_dump(),
