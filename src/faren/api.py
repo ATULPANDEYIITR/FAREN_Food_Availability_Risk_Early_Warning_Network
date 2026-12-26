@@ -10,7 +10,7 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
@@ -72,8 +72,9 @@ def create_app(settings: Settings | None = None, store: SQLiteStore | None = Non
         return JSONResponse(status_code=422, content={"detail": "Request validation failed.", "errors": safe_errors})
 
     @application.get("/", include_in_schema=False)
-    async def dashboard() -> FileResponse:
-        return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
+    async def dashboard() -> HTMLResponse:
+        page = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+        return HTMLResponse(page, headers={"Cache-Control": "no-cache"})
 
     @application.get("/api/v1/health", tags=["system"])
     async def health() -> dict[str, Any]:
