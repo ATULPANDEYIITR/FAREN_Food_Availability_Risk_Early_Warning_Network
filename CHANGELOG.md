@@ -2,6 +2,23 @@
 
 All notable changes to FAREN are documented here.
 
+## [0.5.0] - 2026-12-26
+
+### Added
+- PostgreSQL-backed investigation cases with generated case references, severity, lifecycle status, due dates and optional observation references.
+- Durable PostgreSQL case timelines for case creation, updates, status/assignment changes and investigation notes.
+- Case API for filtered/paginated listing, case detail, version-checked updates and note creation.
+- Server-side role and row-level case access: administrators manage/assign all cases, operators work only their created/assigned workload, and viewers are read-only.
+- Optimistic version checks that reject stale case updates with HTTP 409.
+- Docker Compose PostgreSQL 17 service with a persistent named volume, private networking and health-gated application startup.
+- PostgreSQL integration tests in the Python CI matrix and a container smoke flow for case creation/history.
+
+### Changed
+- Version updated to 0.5.0.
+- Runtime dependencies now include Psycopg 3.
+- Dashboard adds the investigation case list, create form, assignment controls, case history and notes.
+- README and progress log document PostgreSQL case storage, permissions, backup and recovery.
+
 ## [0.4.0] - 2026-12-26
 
 ### Added

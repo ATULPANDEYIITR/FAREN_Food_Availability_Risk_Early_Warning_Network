@@ -4,7 +4,7 @@ from faren.config import Settings
 
 
 def test_configuration_defaults(monkeypatch, tmp_path):
-    for variable in ("FAREN_PORT", "FAREN_DEMO_DATA", "FAREN_AUTH_ENABLED", "FAREN_BOOTSTRAP_ADMIN_USERNAME", "FAREN_BOOTSTRAP_ADMIN_PASSWORD", "FAREN_COOKIE_SECURE", "FAREN_SESSION_HOURS", "FAREN_MAX_REQUEST_BYTES"):
+    for variable in ("FAREN_PORT", "FAREN_DEMO_DATA", "FAREN_AUTH_ENABLED", "FAREN_BOOTSTRAP_ADMIN_USERNAME", "FAREN_BOOTSTRAP_ADMIN_PASSWORD", "FAREN_COOKIE_SECURE", "FAREN_SESSION_HOURS", "FAREN_MAX_REQUEST_BYTES", "FAREN_CASES_DATABASE_URL"):
         monkeypatch.delenv(variable, raising=False)
     monkeypatch.setenv("FAREN_DB_PATH", str(tmp_path / "db.sqlite3"))
     settings = Settings.from_env()
@@ -60,4 +60,13 @@ def test_bootstrap_password_rejects_common_and_padded_values(monkeypatch):
         Settings.from_env()
     monkeypatch.setenv("FAREN_BOOTSTRAP_ADMIN_PASSWORD", " Unique_Secret_987654321 ")
     with pytest.raises(ValueError, match="whitespace"):
+        Settings.from_env()
+
+
+def test_postgres_case_database_url_is_validated(monkeypatch, tmp_path):
+    monkeypatch.setenv("FAREN_DB_PATH", str(tmp_path / "db.sqlite3"))
+    monkeypatch.setenv("FAREN_CASES_DATABASE_URL", "postgresql://faren:secret@localhost:5432/faren")
+    assert Settings.from_env().cases_database_url == "postgresql://faren:secret@localhost:5432/faren"
+    monkeypatch.setenv("FAREN_CASES_DATABASE_URL", "sqlite:///not-postgres.sqlite3")
+    with pytest.raises(ValueError, match="PostgreSQL"):
         Settings.from_env()

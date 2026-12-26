@@ -263,11 +263,11 @@ python -m pytest -q
 python -m pip check
 ```
 
-The test suite covers risk boundaries, component explainability, storage persistence, seed idempotency, API validation, text search, pagination, exact provenance aggregates, response-header data minimisation and request-size limits.
+The test suite covers risk boundaries, component explainability, SQLite observations/authentication, PostgreSQL case persistence, event history, optimistic locking, role/assignment access control, API validation, text search, pagination, provenance aggregates and request-size limits.
 
 ## Deployment with Docker
 
-Copy `.env.example` to `.env` and replace the bootstrap password with a unique secret of at least 16 characters before the first start:
+Copy `.env.example` to `.env` and replace both the bootstrap administrator password and PostgreSQL password with unique secrets before the first start:
 
 ```bash
 cp .env.example .env
@@ -294,7 +294,7 @@ Stop the service without deleting its named data volume:
 docker compose down
 ```
 
-The Compose file uses a persistent named volume for the SQLite database, a container health check, loopback-only host port publication, a non-root user and restricted container privileges. For network deployment, keep the service on a private container network behind a trusted TLS reverse proxy, inject the bootstrap password through a secret manager, restrict proxy/network access, keep synthetic demo data disabled and maintain an off-host backup copy. The application remains a single-instance SQLite service.
+The Compose file uses a persistent named volume for the SQLite database, a container health check, loopback-only host port publication, a non-root user and restricted container privileges. For network deployment, keep the service on a private container network behind a trusted TLS reverse proxy, inject the bootstrap password through a secret manager, restrict proxy/network access, keep synthetic demo data disabled and maintain an off-host backup copy. Observation and named-user authentication records remain in the local SQLite database; investigation cases and their event history are stored in PostgreSQL. The application is still intended for a single application instance until authentication/session storage is migrated to a shared service.
 
 ## Authentication and roles
 
@@ -308,6 +308,40 @@ Roles are enforced by the API, not just the interface:
 Sessions use random opaque tokens whose digests are stored in SQLite. Session cookies are HttpOnly, SameSite=Strict and Secure when `FAREN_COOKIE_SECURE=true`. State-changing authenticated requests require a session-bound CSRF token. Login failures are throttled after five failures for the same username/address pair. Deactivating an account revokes its sessions, and the last active administrator cannot be deactivated.
 
 For local development, authentication defaults to disabled and the API operates as a local-development administrator. This mode is intended only for loopback development and must not be exposed to a network. Docker Compose enables authentication by default and fails closed on first startup without bootstrap credentials. Behind HTTPS, keep `FAREN_COOKIE_SECURE=true`.
+
+
+## Investigation cases and PostgreSQL
+
+FAREN 0.5.0 adds a persistent investigation-case workspace. Docker Compose starts a PostgreSQL 17 service on the private Compose network; PostgreSQL has no published host port. The application creates the case tables and indexes idempotently at startup. Set a unique `FAREN_POSTGRES_PASSWORD` in `.env`; the application receives the connection URL through `FAREN_CASES_DATABASE_URL`. Do not commit `.env` or the database password.
+
+Cases record a generated case number, title, situation summary, region, market, commodity, severity, status, optional due date, optional observation reference, creator, assignee, version and timestamps. A related observation ID is a cross-store reference, not a PostgreSQL foreign key to the SQLite observation table. Case events are stored transactionally in PostgreSQL for creation, updates, status changes, assignment changes and notes.
+
+The API permission model is enforced server-side:
+
+- **Administrator:** read and manage all cases; create and assign cases to active operator or administrator accounts; update status, severity and case details.
+- **Operator:** create cases; view cases they created or are assigned; update those cases and add notes; cannot assign or reassign a case.
+- **Viewer:** read all cases and event history; cannot create, update, assign or add notes.
+
+Operators cannot retrieve case IDs outside their own/assigned workload; the API returns 404 for those records. Case updates require the current integer `version`. A stale version returns HTTP 409 so the user refreshes rather than overwriting a newer edit. Case events and state changes are committed in the same PostgreSQL transaction. Named-user credentials and sessions continue to be stored in SQLite; case creator/assignee usernames are validated against active FAREN accounts when created or assigned.
+
+Useful endpoints:
+
+- `GET /api/v1/cases` — filtered, paginated case list.
+- `POST /api/v1/cases` — create a case (administrator/operator).
+- `GET /api/v1/cases/{case_id}` — case detail and event timeline.
+- `PATCH /api/v1/cases/{case_id}` — version-checked update.
+- `POST /api/v1/cases/{case_id}/notes` — append a case note.
+
+When running the Python app outside Docker Compose, set `FAREN_CASES_DATABASE_URL` to a PostgreSQL URL. Without it, the rest of the workspace remains usable, while case endpoints return HTTP 503 and the case navigation is hidden.
+
+Back up the PostgreSQL case database separately from the SQLite observations/accounts:
+
+```bash
+mkdir -p backups
+docker compose exec -T postgres pg_dump -U faren -d faren -Fc > backups/faren-cases.dump
+```
+
+The dump contains investigation records and notes. Encrypt it, restrict access and store an off-host copy. For a planned restore, stop the application, restore into the PostgreSQL service using `pg_restore`, verify record counts and restart the application. Preserve the SQLite backup as a separate recovery artifact; the two databases are not a single atomic backup set.
 
 ## Database backup and recovery
 

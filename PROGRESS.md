@@ -137,3 +137,13 @@
 - The backup CLI default path now sits below the configured database directory, keeping container backups inside the persistent writable volume even when the container root filesystem is read-only.
 - CI now validates the Docker Compose model and exercises the Compose service with authentication, CSRF-protected observation creation and session revocation.
 - Added tests for backup default destination, fail-closed authentication bootstrap, login error consistency, password hash parameter bounds and last-administrator protection.
+
+
+### PostgreSQL investigations and named-user access — 2026-12-26
+- Added PostgreSQL 17 persistence for investigation cases and their append-only event timeline; SQLite remains the local observation and named-user authentication store.
+- Added case creation, filtered/paginated list, detail/history, status/severity updates and case notes.
+- Enforced administrator, operator and viewer permissions at the API and case-record level. Operators are limited to cases they created or were assigned; viewers are read-only; assignments must target active admin/operator accounts.
+- Added optimistic concurrency through case version numbers and HTTP 409 responses for stale edits.
+- Added Docker Compose PostgreSQL service, health dependency, durable volume and environment-based connection URL.
+- Added dashboard case management controls and CI PostgreSQL integration/smoke coverage.
+- Application version advanced to 0.5.0. Production deployment still requires operator-provided secrets, TLS/reverse proxy, backup retention and restore drills.

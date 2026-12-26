@@ -35,6 +35,22 @@ jobs:
   test:
     name: Python ${{ matrix.python-version }}
     runs-on: ubuntu-latest
+    env:
+      FAREN_TEST_POSTGRES_URL: postgresql://faren:CI_Postgres_Secret_123456789@localhost:5432/faren
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: faren
+          POSTGRES_PASSWORD: CI_Postgres_Secret_123456789
+          POSTGRES_DB: faren
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U faren -d faren"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
     strategy:
       fail-fast: false
       matrix:
@@ -61,6 +77,8 @@ jobs:
   container-smoke:
     name: Container build and smoke test
     runs-on: ubuntu-latest
+    env:
+      FAREN_POSTGRES_PASSWORD: CI_Postgres_Secret_123456789
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -77,8 +95,9 @@ jobs:
           export FAREN_BOOTSTRAP_ADMIN_USERNAME=ci-admin
           export FAREN_BOOTSTRAP_ADMIN_PASSWORD=CI_Unique_Secret_123456789
           export FAREN_COOKIE_SECURE=false
+          export FAREN_POSTGRES_PASSWORD=CI_Postgres_Secret_123456789
           cleanup() {
-            docker compose logs --no-color faren || true
+            docker compose logs --no-color faren postgres || true
             docker compose down --volumes --remove-orphans >/dev/null 2>&1 || true
           }
           trap cleanup EXIT
@@ -148,6 +167,39 @@ jobs:
           with client.open(request, timeout=5) as response:
               assert response.status == 201
               assert json.load(response)["source_type"] == "operator"
+
+
+          case_payload = json.dumps({
+              "title": "CI investigation case",
+              "description": "Verify PostgreSQL case creation and event history in CI.",
+              "region": "North Zone",
+              "market": "CI Supply Point",
+              "commodity": "Rice",
+              "severity": "high",
+          }).encode()
+          request = urllib.request.Request(
+              base + "/api/v1/cases",
+              data=case_payload,
+              headers={"Content-Type": "application/json", "X-CSRF-Token": csrf},
+              method="POST",
+          )
+          with client.open(request, timeout=10) as response:
+              assert response.status == 201
+              investigation = json.load(response)
+              assert investigation["case_number"].startswith("FAREN-")
+          with client.open(base + "/api/v1/cases/" + investigation["id"], timeout=10) as response:
+              detail = json.load(response)
+              assert detail["case"]["id"] == investigation["id"]
+              assert detail["events"][0]["event_type"] == "created"
+          note = json.dumps({"body": "CI case history note."}).encode()
+          request = urllib.request.Request(
+              base + "/api/v1/cases/" + investigation["id"] + "/notes",
+              data=note,
+              headers={"Content-Type": "application/json", "X-CSRF-Token": csrf},
+              method="POST",
+          )
+          with client.open(request, timeout=10) as response:
+              assert response.status == 201
 
           request = urllib.request.Request(
               base + "/api/v1/auth/logout",
