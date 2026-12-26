@@ -15,3 +15,10 @@ def test_session_tokens_are_random_and_only_digest_is_persisted():
     assert one != two
     assert token_digest(one) != one
     assert len(token_digest(one)) == 64
+
+
+def test_password_verification_rejects_unsupported_hash_cost_parameters():
+    good = hash_password("Unique_Test_Password_987")
+    pieces = good.split("$")
+    pieces[1] = str(1 << 20)
+    assert not verify_password("Unique_Test_Password_987", "$".join(pieces))

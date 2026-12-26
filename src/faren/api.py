@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import logging
+import secrets
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from collections import defaultdict
@@ -46,6 +47,7 @@ def create_app(settings: Settings | None = None, store: SQLiteStore | None = Non
     config = settings or Settings.from_env()
     repository = store or SQLiteStore(config.database_path)
     repository.initialise()
+    dummy_password_hash = hash_password(secrets.token_urlsafe(32)) if config.auth_enabled else None
     now_utc = datetime.now(timezone.utc).isoformat(timespec="seconds")
     repository.cleanup_expired_sessions(now_utc)
     if config.auth_enabled and repository.count_users() == 0:
@@ -167,7 +169,9 @@ def create_app(settings: Settings | None = None, store: SQLiteStore | None = Non
         if repository.is_login_locked(principal, now_text):
             raise HTTPException(status_code=429, detail="Too many login attempts. Try again later.")
         candidate = repository.get_user_by_username(payload.username)
-        valid = bool(candidate and candidate["is_active"] and verify_password(payload.password, str(candidate["password_hash"])))
+        stored_hash = str(candidate["password_hash"]) if candidate else dummy_password_hash
+        password_matches = verify_password(payload.password, stored_hash) if stored_hash else False
+        valid = bool(candidate and candidate["is_active"] and password_matches)
         if not valid:
             locked = repository.record_login_failure(principal, now_text)
             _audit(None, "login_failed", payload.username)

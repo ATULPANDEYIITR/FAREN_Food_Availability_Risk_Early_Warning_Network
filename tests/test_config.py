@@ -77,3 +77,14 @@ def test_request_and_session_limits_are_bounded(monkeypatch):
     monkeypatch.setenv("FAREN_MAX_REQUEST_BYTES", "512")
     with pytest.raises(ValueError, match="FAREN_MAX_REQUEST_BYTES"):
         Settings.from_env()
+
+
+def test_bootstrap_password_rejects_common_and_padded_values(monkeypatch):
+    monkeypatch.setenv("FAREN_AUTH_ENABLED", "true")
+    monkeypatch.setenv("FAREN_BOOTSTRAP_ADMIN_USERNAME", "initial-admin")
+    monkeypatch.setenv("FAREN_BOOTSTRAP_ADMIN_PASSWORD", "passwordpassword")
+    with pytest.raises(ValueError, match="unique secret"):
+        Settings.from_env()
+    monkeypatch.setenv("FAREN_BOOTSTRAP_ADMIN_PASSWORD", " Unique_Secret_987654321 ")
+    with pytest.raises(ValueError, match="whitespace"):
+        Settings.from_env()

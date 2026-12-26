@@ -509,3 +509,11 @@ def test_authentication_enabled_without_bootstrap_account_fails_closed(tmp_path)
     import pytest
     with pytest.raises(RuntimeError, match="authentication is enabled"):
         create_app(settings=settings)
+
+
+def test_login_unknown_and_wrong_password_use_same_generic_error(tmp_path):
+    client = make_auth_client(tmp_path)
+    known = login(client, password="incorrect-password")
+    unknown = login(client, username="missing-user", password="incorrect-password")
+    assert known.status_code == unknown.status_code == 401
+    assert known.json()["detail"] == unknown.json()["detail"] == "Invalid username or password."

@@ -60,9 +60,17 @@ class Settings:
         password = os.getenv("FAREN_BOOTSTRAP_ADMIN_PASSWORD") or None
         if bool(username) != bool(password):
             raise ValueError("Set both FAREN_BOOTSTRAP_ADMIN_USERNAME and FAREN_BOOTSTRAP_ADMIN_PASSWORD, or neither")
-        if password and (len(password) < 12 or len(password) > 128):
-            raise ValueError("FAREN_BOOTSTRAP_ADMIN_PASSWORD must contain between 12 and 128 characters")
-        if password and any(marker in password.lower() for marker in ("change_me", "replace_with", "example_password")):
+        if password and (len(password) < 16 or len(password) > 128):
+            raise ValueError("FAREN_BOOTSTRAP_ADMIN_PASSWORD must contain between 16 and 128 characters")
+        if password and password.strip() != password:
+            raise ValueError("FAREN_BOOTSTRAP_ADMIN_PASSWORD cannot begin or end with whitespace")
+        if password and (
+            any(marker in password.lower() for marker in ("change_me", "replace_with", "example_password"))
+            or password.casefold() in {
+                "password12345", "password123456", "passwordpassword",
+                "changeme12345", "admin12345678", "123456789012", "1234567890123456",
+            }
+        ):
             raise ValueError("FAREN_BOOTSTRAP_ADMIN_PASSWORD must be replaced with a unique secret")
 
         return cls(

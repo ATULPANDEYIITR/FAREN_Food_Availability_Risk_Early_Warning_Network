@@ -67,13 +67,13 @@ from pydantic import field_validator
 
 
 class LoginRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    username: str = Field(min_length=3, max_length=50)
+    model_config = ConfigDict(extra="forbid")
+    username: str = Field(min_length=3, max_length=50, pattern=r"^[A-Za-z0-9_.-]+$")
     password: str = Field(min_length=1, max_length=128)
 
 
 class UserCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    model_config = ConfigDict(extra="forbid")
     username: str = Field(min_length=3, max_length=50, pattern=r"^[A-Za-z0-9_.-]+$")
     password: str = Field(min_length=12, max_length=128)
     role: Literal["admin", "operator", "viewer"] = "viewer"
@@ -81,11 +81,7 @@ class UserCreate(BaseModel):
     @field_validator("password")
     @classmethod
     def reject_weak_placeholder_passwords(cls, value: str) -> str:
-        if value.strip().lower() in {"password12345", "changeme12345", "admin12345678"}:
-            raise ValueError("Choose a unique password")
-        if value.strip() != value:
-            raise ValueError("Password cannot begin or end with whitespace")
-        return value
+        return _validate_new_password(value)
 
 
 class UserStatusUpdate(BaseModel):
@@ -96,7 +92,10 @@ class UserStatusUpdate(BaseModel):
 def _validate_new_password(value: str) -> str:
     if value.strip() != value:
         raise ValueError("Password cannot begin or end with whitespace")
-    if value.casefold() in {"password12345", "changeme12345", "admin12345678", "123456789012"}:
+    if value.casefold() in {
+        "password12345", "password123456", "passwordpassword",
+        "changeme12345", "admin12345678", "123456789012", "1234567890123456",
+    }:
         raise ValueError("Choose a unique password")
     return value
 

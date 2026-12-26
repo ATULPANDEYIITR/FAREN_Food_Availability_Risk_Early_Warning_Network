@@ -35,9 +35,17 @@ def verify_password(password: str, encoded: str) -> bool:
             return False
         decode = lambda value: base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
         salt, expected = decode(salt_text), decode(digest_text)
+        if (
+            int(n) != _SCRYPT_N
+            or int(r) != _SCRYPT_R
+            or int(p) != _SCRYPT_P
+            or len(salt) != 16
+            or len(expected) != _SCRYPT_LENGTH
+        ):
+            return False
         actual = hashlib.scrypt(
-            password.encode("utf-8"), salt=salt, n=int(n), r=int(r), p=int(p),
-            dklen=len(expected), maxmem=64 * 1024 * 1024,
+            password.encode("utf-8"), salt=salt, n=_SCRYPT_N, r=_SCRYPT_R, p=_SCRYPT_P,
+            dklen=_SCRYPT_LENGTH, maxmem=64 * 1024 * 1024,
         )
         return hmac.compare_digest(actual, expected)
     except (ValueError, TypeError, UnicodeError):
