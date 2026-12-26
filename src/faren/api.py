@@ -20,8 +20,14 @@ from . import __version__
 from .config import Settings
 from .analytics import build_trends, detect_anomalies
 from .domain import assess_risk, assess_scenario
-from .schemas import LoginRequest, ObservationCreate, PasswordChange, PasswordReset, ScenarioAssessmentRequest, UserCreate, UserStatusUpdate
+from .schemas import (
+    InvestigationCaseCreate, InvestigationCaseNoteCreate, InvestigationCaseUpdate,
+    LoginRequest, ObservationCreate, PasswordChange, PasswordReset,
+    ScenarioAssessmentRequest, UserCreate, UserStatusUpdate,
+)
 from .auth import hash_password, new_token, token_digest, verify_password
+from .cases import ConcurrentCaseUpdate, PostgresCaseStore
+from psycopg import Error as PostgresError
 from .security import RequestBodyLimitMiddleware, SecurityHeadersMiddleware
 from .storage import SQLiteStore
 
@@ -43,10 +49,19 @@ def _data_mode(source_counts: dict[str, int]) -> str:
     return "synthetic-demo" if synthetic else "operator-submitted"
 
 
-def create_app(settings: Settings | None = None, store: SQLiteStore | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    store: SQLiteStore | None = None,
+    case_store: PostgresCaseStore | None = None,
+) -> FastAPI:
     config = settings or Settings.from_env()
     repository = store or SQLiteStore(config.database_path)
     repository.initialise()
+    case_repository = case_store
+    if case_repository is None and config.cases_database_url:
+        case_repository = PostgresCaseStore(config.cases_database_url)
+    if case_repository is not None:
+        case_repository.initialise()
     dummy_password_hash = hash_password(secrets.token_urlsafe(32)) if config.auth_enabled else None
     now_utc = datetime.now(timezone.utc).isoformat(timespec="seconds")
     repository.cleanup_expired_sessions(now_utc)
@@ -81,6 +96,7 @@ def create_app(settings: Settings | None = None, store: SQLiteStore | None = Non
     application.add_middleware(RequestBodyLimitMiddleware, max_bytes=config.max_request_bytes)
     application.add_middleware(SecurityHeadersMiddleware)
     application.state.store = repository
+    application.state.case_store = case_repository
     application.state.settings = config
 
     def _now() -> datetime:
@@ -286,13 +302,172 @@ def create_app(settings: Settings | None = None, store: SQLiteStore | None = Non
     ) -> dict[str, Any]:
         return {"items": repository.list_audit_events(limit=limit, offset=offset), "limit": limit, "offset": offset}
 
+
+    def _require_case_store() -> PostgresCaseStore:
+        if case_repository is None:
+            raise HTTPException(
+                status_code=503,
+                detail="Investigation cases are unavailable. Configure FAREN_CASES_DATABASE_URL.",
+            )
+        return case_repository
+
+    def _case_is_visible(case: dict[str, Any], actor: dict[str, Any]) -> bool:
+        if actor["role"] in {"admin", "viewer"}:
+            return True
+        username = str(actor["username"]).casefold()
+        return (
+            str(case["created_by_username"]).casefold() == username
+            or str(case.get("assigned_to_username") or "").casefold() == username
+        )
+
+    def _visible_case(case_id: Any, actor: dict[str, Any]) -> dict[str, Any]:
+        case_store_backend = _require_case_store()
+        try:
+            record = case_store_backend.get_case(case_id)
+        except PostgresError as exc:
+            LOGGER.exception("PostgreSQL case lookup failed")
+            raise HTTPException(status_code=503, detail="Investigation storage is temporarily unavailable.") from exc
+        if record is None or not _case_is_visible(record, actor):
+            # Hide the existence of cases outside an operator's assigned workload.
+            raise HTTPException(status_code=404, detail="Investigation case not found.")
+        return record
+
+    def _validate_case_assignee(username: str | None) -> None:
+        if username is None:
+            return
+        candidate = repository.get_user_by_username(username)
+        if (
+            candidate is None
+            or not bool(candidate.get("is_active"))
+            or candidate.get("role") not in {"admin", "operator"}
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail="Assignee must be an active administrator or operator account.",
+            )
+
+    @application.get("/api/v1/cases", tags=["investigations"])
+    def list_investigation_cases(
+        status: str | None = Query(default=None, pattern="^(open|investigating|monitoring|resolved|closed)$"),
+        region: str | None = Query(default=None, max_length=80),
+        commodity: str | None = Query(default=None, max_length=80),
+        q: str | None = Query(default=None, max_length=120),
+        limit: int = Query(default=50, ge=1, le=200),
+        offset: int = Query(default=0, ge=0, le=1_000_000),
+        actor: dict[str, Any] = Depends(require_user),
+    ) -> dict[str, Any]:
+        backend = _require_case_store()
+        visible_to = actor["username"] if actor["role"] == "operator" else None
+        try:
+            return backend.list_cases(
+                status=status, region=region, commodity=commodity, q=q,
+                visible_to=visible_to, limit=limit, offset=offset,
+            )
+        except PostgresError as exc:
+            LOGGER.exception("PostgreSQL case listing failed")
+            raise HTTPException(status_code=503, detail="Investigation storage is temporarily unavailable.") from exc
+
+    @application.post("/api/v1/cases", status_code=201, tags=["investigations"])
+    def create_investigation_case(
+        payload: InvestigationCaseCreate,
+        actor: dict[str, Any] = Depends(require_operator),
+    ) -> dict[str, Any]:
+        backend = _require_case_store()
+        if payload.assigned_to and actor["role"] != "admin":
+            raise HTTPException(status_code=403, detail="Only administrators can assign investigation cases.")
+        _validate_case_assignee(payload.assigned_to)
+        values = payload.model_dump(exclude={"assigned_to"})
+        try:
+            created = backend.create_case(
+                values, created_by=str(actor["username"]), assigned_to=payload.assigned_to,
+            )
+        except PostgresError as exc:
+            LOGGER.exception("PostgreSQL case creation failed")
+            raise HTTPException(status_code=503, detail="Investigation storage is temporarily unavailable.") from exc
+        _audit(actor, "investigation_case_created", created["case_number"])
+        return created
+
+    @application.get("/api/v1/cases/{case_id}", tags=["investigations"])
+    def get_investigation_case(
+        case_id: UUID,
+        actor: dict[str, Any] = Depends(require_user),
+    ) -> dict[str, Any]:
+        case = _visible_case(case_id, actor)
+        try:
+            events = _require_case_store().list_events(case_id)
+        except PostgresError as exc:
+            LOGGER.exception("PostgreSQL case history lookup failed")
+            raise HTTPException(status_code=503, detail="Investigation storage is temporarily unavailable.") from exc
+        return {"case": case, "events": events}
+
+    @application.patch("/api/v1/cases/{case_id}", tags=["investigations"])
+    def update_investigation_case(
+        case_id: UUID,
+        payload: InvestigationCaseUpdate,
+        actor: dict[str, Any] = Depends(require_operator),
+    ) -> dict[str, Any]:
+        current = _visible_case(case_id, actor)
+        if actor["role"] != "admin" and "assigned_to" in payload.model_fields_set:
+            raise HTTPException(status_code=403, detail="Only administrators can change case assignments.")
+        updates = payload.model_dump(exclude_unset=True, exclude={"version"})
+        for field in ("title", "description", "region", "market", "commodity", "severity", "status"):
+            if field in updates and updates[field] is None:
+                raise HTTPException(status_code=422, detail=f"{field} cannot be null.")
+        if "assigned_to" in updates:
+            _validate_case_assignee(updates["assigned_to"])
+        if not updates:
+            raise HTTPException(status_code=422, detail="Supply at least one field to update.")
+        try:
+            updated = _require_case_store().update_case(
+                case_id, updates, actor=str(actor["username"]), expected_version=payload.version,
+            )
+        except ConcurrentCaseUpdate as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except (PostgresError, ValueError) as exc:
+            LOGGER.exception("PostgreSQL case update failed")
+            raise HTTPException(status_code=503, detail="Investigation storage is temporarily unavailable.") from exc
+        if updated is None:
+            raise HTTPException(status_code=404, detail="Investigation case not found.")
+        _audit(actor, "investigation_case_updated", updated["case_number"])
+        return updated
+
+    @application.post("/api/v1/cases/{case_id}/notes", status_code=201, tags=["investigations"])
+    def add_investigation_case_note(
+        case_id: UUID,
+        payload: InvestigationCaseNoteCreate,
+        actor: dict[str, Any] = Depends(require_operator),
+    ) -> dict[str, Any]:
+        case = _visible_case(case_id, actor)
+        try:
+            event = _require_case_store().add_note(
+                case_id, payload.body, actor=str(actor["username"]),
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="Investigation case not found.") from exc
+        except PostgresError as exc:
+            LOGGER.exception("PostgreSQL case note creation failed")
+            raise HTTPException(status_code=503, detail="Investigation storage is temporarily unavailable.") from exc
+        _audit(actor, "investigation_case_note_added", case["case_number"])
+        return event
+
     @application.get("/api/v1/health", tags=["system"])
     async def health() -> dict[str, Any]:
         source_counts = repository.source_counts()
+        cases_database = "disabled"
+        if case_repository is not None:
+            try:
+                case_repository.ping()
+                cases_database = "connected"
+            except PostgresError:
+                cases_database = "unavailable"
+                LOGGER.exception("PostgreSQL case database health check failed")
         return {
-            "status": "ok", "service": "FAREN", "version": __version__,
+            "status": "degraded" if cases_database == "unavailable" else "ok",
+            "service": "FAREN", "version": __version__,
             "data_mode": _data_mode(source_counts),
             "observation_count": sum(source_counts.values()), "source_counts": source_counts,
+            "investigation_cases_enabled": case_repository is not None,
+            "investigation_cases_database": cases_database,
         }
 
     @application.get("/api/v1/options", tags=["observations"])
